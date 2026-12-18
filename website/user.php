@@ -22,7 +22,7 @@
         </div>
         <div class="row" id="loginMessage" style="display: none;">
             <div class="col-md-12">
-                <h2><a href="https://github.com/login/oauth/authorize?scope=user:email&client_id=<?php echo htmlspecialchars($config['oauth']['githubClientID']); ?>">Login</a> to see this page.</h2>
+                <h2><a href="login.php">Sign in</a> to see this page.</h2>
             </div>
         </div>
         <div class="row" id="noBotMessage" style="display: none;">

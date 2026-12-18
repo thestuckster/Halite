@@ -12,7 +12,6 @@ define("REPLAY_BUCKET", "halitereplaybucket");
 define("ERROR_LOG_BUCKET", "haliteerrorlogbucket");
 // Public base URL of the site, with a trailing slash (e.g. https://halite.example.com/).
 define("WEB_DOMAIN", rtrim($HALITE_INI["site"]["url"], "/")."/");
-define("GITHUB_CLIENT_ID", $HALITE_INI["oauth"]["githubClientID"]);
 
 abstract class API{
     /**
@@ -43,6 +42,11 @@ abstract class API{
      * Stores the input of the PUT request
      */
     protected $file = Null;
+    /**
+     * Property: status
+     * HTTP status for the response; endpoints may change it.
+     */
+    protected $status = 200;
 
     protected function numRows($sql) {
         return mysqli_fetch_assoc(mysqli_query($this->mysqli, $sql))["COUNT(*)"];
@@ -190,7 +194,8 @@ abstract class API{
 
     public function processAPI() {
         if (method_exists($this, $this->endpoint)) {
-            return $this->_response($this->{$this->endpoint}($this->args));
+            $result = $this->{$this->endpoint}($this->args);
+            return $this->_response($result, $this->status);
         }
         return $this->_response("No Endpoint: $this->endpoint", 404);
     }
@@ -215,7 +220,11 @@ abstract class API{
     private function _requestStatus($code) {
         $status = array(
             200 => 'OK',
+            400 => 'Bad Request',
+            401 => 'Unauthorized',
+            403 => 'Forbidden',
             404 => 'Not Found',
+            409 => 'Conflict',
             405 => 'Method Not Allowed',
             500 => 'Internal Server Error',
         );

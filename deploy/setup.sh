@@ -1,17 +1,15 @@
 #!/bin/sh
 # One-time setup: writes .env and halite.ini with fresh secrets.
 #
-#   SITE_URL=https://halite.example.com \
-#   GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... \
-#   ./deploy/setup.sh
+#   SITE_URL=https://halite.example.com ./deploy/setup.sh
+#
+# Optional: INVITE_CODE=... (otherwise one is generated). Friends need it to sign up.
 #
 # Use SITE_URL=http://<server-ip> to try it without a domain (plain HTTP).
 set -e
 cd "$(dirname "$0")/.."
 
 : "${SITE_URL:?Set SITE_URL, e.g. https://halite.example.com}"
-: "${GITHUB_CLIENT_ID:?Set GITHUB_CLIENT_ID (create an OAuth app at https://github.com/settings/developers)}"
-: "${GITHUB_CLIENT_SECRET:?Set GITHUB_CLIENT_SECRET}"
 HALITE_ROOT="${HALITE_ROOT:-/srv/halite}"
 
 if [ -e .env ] || [ -e halite.ini ]; then
@@ -25,6 +23,8 @@ DB_ROOT_PASSWORD=$(rand 16)
 S3_ACCESS_KEY=halite$(rand 4)
 S3_SECRET_KEY=$(rand 20)
 SECRET_FOLDER=$(rand 8)
+INVITE_CODE="${INVITE_CODE:-$(rand 5)}"
+case "$INVITE_CODE" in *[!A-Za-z0-9]*) echo "INVITE_CODE: letters and digits only" >&2; exit 1;; esac
 # 1..16777215 (MEDIUMINT UNSIGNED)
 WORKER_API_KEY=$(( $(od -An -N3 -tu4 /dev/urandom | tr -d ' ') % 16777214 + 1 ))
 
@@ -51,8 +51,7 @@ sed -e "s#__SITE_URL__#$SITE_URL#" \
     -e "s#__DB_PASSWORD__#$DB_PASSWORD#" \
     -e "s#__S3_ACCESS_KEY__#$S3_ACCESS_KEY#" \
     -e "s#__S3_SECRET_KEY__#$S3_SECRET_KEY#" \
-    -e "s#__GITHUB_CLIENT_ID__#$GITHUB_CLIENT_ID#" \
-    -e "s#__GITHUB_CLIENT_SECRET__#$GITHUB_CLIENT_SECRET#" \
+    -e "s#__INVITE_CODE__#$INVITE_CODE#" \
     -e "s#__WORKER_API_KEY__#$WORKER_API_KEY#" \
     -e "s#__SECRET_FOLDER__#$SECRET_FOLDER#" \
     deploy/halite.ini.template > halite.ini
@@ -62,4 +61,4 @@ chmod 644 halite.ini
 mkdir -p "$HALITE_ROOT/worker"
 
 echo "Wrote .env and halite.ini. Next: docker compose up -d --build"
-echo "GitHub OAuth callback URL: ${SITE_URL%/}/api/web/user?githubCallback=1"
+echo "Invite code for your friends: $INVITE_CODE  (change it in halite.ini under [auth])"

@@ -1,11 +1,15 @@
-// Google analytics
-(function(i,s,o,g,r,a,m){i['GoogleAnalyticsObject']=r;i[r]=i[r]||function(){
-(i[r].q=i[r].q||[]).push(arguments)},i[r].l=1*new Date();a=s.createElement(o),
-m=s.getElementsByTagName(o)[0];a.async=1;a.src=g;m.parentNode.insertBefore(a,m)
-})(window,document,'script','https://www.google-analytics.com/analytics.js','ga');
-
-ga('create', 'UA-80656237-1', 'auto');
-ga('send', 'pageview');
+// Initials avatar as an SVG data URI (replaces GitHub avatars).
+function avatarURL(username) {
+    var name = String(username || "?");
+    var hash = 0;
+    for(var i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+    var hue = Math.abs(hash) % 360;
+    var letter = name.charAt(0).toUpperCase().replace(/[^A-Z0-9]/, "?");
+    var svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'>" +
+        "<rect width='40' height='40' fill='hsl(" + hue + ",55%,45%)'/>" +
+        "<text x='20' y='27' font-family='sans-serif' font-size='20' fill='#fff' text-anchor='middle'>" + letter + "</text></svg>";
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg).replace(/'/g, "%27");
+}
 
 function getGET(name) {
     name = name.replace(/[\[]/, "\\[").replace(/[\]]/, "\\]");

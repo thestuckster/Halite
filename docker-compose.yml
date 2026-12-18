@@ -35,7 +35,7 @@ services:
     # Old code relies on non-strict inserts; MariaDB also keeps `rank` usable as a column name.
     command: ["--sql-mode=", "--character-set-server=latin1"]
     environment:
-      MARIADB_DATABASE: halite
+      MARIADB_DATABASE: Halite  # schema.sql creates and uses `Halite`
       MARIADB_USER: halite
       MARIADB_PASSWORD: ${DB_PASSWORD}
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
@@ -45,6 +45,7 @@ services:
       - db_data:/var/lib/mysql
       - ./website/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./deploy/mysql/02-worker.sh:/docker-entrypoint-initdb.d/02-worker.sh:ro
+      - ./deploy/mysql/03-auth.sql:/docker-entrypoint-initdb.d/03-auth.sql:ro
 
   storage:
     <<: *common

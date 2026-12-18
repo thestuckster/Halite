@@ -18,17 +18,21 @@ memory/CPU/process limits).
 **Server:** any x86-64 Linux VPS with Docker Engine and the Compose plugin. 4 vCPU and
 8 GB RAM is plenty for a few dozen players.
 
-1. Create a GitHub OAuth app at <https://github.com/settings/developers>.
-   Homepage: your site URL. Callback URL: `https://YOUR_DOMAIN/api/web/user?githubCallback=1`.
-2. Point your domain's DNS at the server, then:
+1. Point your domain's DNS at the server, then:
    ```sh
    git clone -b vps-lite https://github.com/thestuckster/Halite.git && cd Halite
-   SITE_URL=https://YOUR_DOMAIN GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... ./deploy/setup.sh
+   SITE_URL=https://YOUR_DOMAIN ./deploy/setup.sh     # prints the invite code
    docker compose up -d --build
    ```
-   No domain yet? Use `SITE_URL=http://SERVER_IP` (plain HTTP) and set the OAuth URLs to match.
-3. Sign in with GitHub, download a starter package, and upload a zip of your bot.
+   No domain yet? Use `SITE_URL=http://SERVER_IP` (plain HTTP).
+2. Send friends the site and the invite code. They click **Sign in → Create an account**,
+   download a starter package, and upload a zip of their bot.
    The worker starts matches once at least two bots have compiled.
+
+Accounts are plain username/password (bcrypt via PHP's `password_hash`), gated by the
+invite code in `halite.ini` under `[auth]`. Players change their password on the
+**Account** page; if someone forgets theirs, run `./deploy/reset-password.sh USERNAME`
+on the server and send them the printed password.
 
 `setup.sh` writes `.env` and `halite.ini` (both git-ignored) with generated passwords.
 Useful knobs:
@@ -55,8 +59,10 @@ only in the sandbox containers. Don't run anything else you care about on the sa
   cleanup only removes this worker's own containers instead of every container on the host.
 - S3 → MinIO via a configurable endpoint; replays are served through `api/web/replay`
   instead of a public bucket.
-- Site URL, GitHub OAuth client ID and SMTP are read from `halite.ini` instead of being
-  hardcoded; EC2 autoscaling and the Discourse forum hooks are off.
+- GitHub OAuth replaced by invite-code sign-up and username/password accounts
+  (`login.php`, `account.php`, `UserAuth` table); avatars are generated initials.
+- Site URL and SMTP are read from `halite.ini` instead of being hardcoded; EC2
+  autoscaling, Google Analytics and the Discourse forum hooks are gone.
 
 ## Contributing
 

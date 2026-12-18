@@ -2,14 +2,14 @@
 ; Read by the website (PHP) and the worker (Python). Keep it out of git.
 
 [site]
-; Public URL of the site. GitHub OAuth callbacks and email links use it.
+; Public URL of the site. Redirects and email links use it.
 url = "__SITE_URL__"
 
 [database]
 hostname = "db"
 username = "halite"
 password = "__DB_PASSWORD__"
-name = "halite"
+name = "Halite"
 
 [aws]
 ; S3-compatible storage. Points at the bundled MinIO; to use real S3,
@@ -21,10 +21,10 @@ secretaccesskey = "__S3_SECRET_KEY__"
 ; The original site launched EC2 workers on demand. Leave at 0.
 autoscaleWorkers = 0
 
-[oauth]
-; GitHub OAuth app. Callback URL: <site url>/api/web/user?githubCallback=1
-githubClientID = "__GITHUB_CLIENT_ID__"
-githubClientSecret = "__GITHUB_CLIENT_SECRET__"
+[auth]
+; Anyone with this code can create an account. Change it any time; existing
+; accounts are unaffected. Use letters and digits only.
+inviteCode = "__INVITE_CODE__"
 
 [email]
 ; Optional. With smtpHost empty, players only get on-site notifications.

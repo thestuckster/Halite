@@ -32,7 +32,7 @@ if(isset($_SESSION['userID'])) {
                 <ul class="nav navbar-nav">
                     <?php include 'includes/dropdowns.php'; ?>
                     <li>
-                      <a href="https://github.com/login/oauth/authorize?scope=user:email&client_id=<?php echo htmlspecialchars($config['oauth']['githubClientID']); ?>">Login with Github</a>
+                      <a href="login.php">Sign in</a>
                     </li>
                 </ul>
             </ul>
@@ -43,7 +43,7 @@ if(isset($_SESSION['userID'])) {
                     <li><a href="#" id="submitButton">Submit</a><input type="file" id="myFile" name="botFile"></li>
                     <?php endif; ?>
                     <li><a href="#" id="logoutButton">Logout</a></li>
-                    <li><a href="associate.php">Associate</a></li>
+                    <li><a href="account.php">Account</a></li>
                 </ul>
             </form>
         </div>
@@ -59,10 +59,10 @@ if(isset($_SESSION['userID'])) {
                 <h1 class="modal-title" id="myModalLabel">Halite Submission Instructions</h1>
             </div>
             <div class="modal-body">
-                <h3>Name your main file <b>MyBot</b> with an appropriate file extension (e.g. MyBot.java).</h3>
-                <h3>Make sure that you aren't using stdout or stdin (print, cout, System.out.print, etc), which will cause your bot to fail. Instead, use <a href="advanced_development.php">a log file</a>.</h3>
+                <h3>Name your main file <b>MyBot</b> with the file extension for your language: MyBot.ts, MyBot.js, MyBot.go or MyBot.py.</h3>
+                <h3>Make sure that you aren't using stdout or stdin (print, console.log, fmt.Println, etc.), which will cause your bot to fail. Instead, use <a href="advanced_development.php">a log file</a>.</h3>
                 <h3>Upload a <b>zip file</b> of your source code.</h3>
-                <h3>Once we have compiled your code, you will get an email notification.</h3>
+                <h3>Once your code is compiled, you'll get a notification on the site.</h3>
                 <button id="submitModalButton" type="button" class="btn btn-primary">Submit!</button>
             </div>
         </div>

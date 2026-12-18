@@ -1,11 +1,5 @@
 <?php
 
-use OAuth\OAuth2\Service\GitHub;
-use OAuth\ServiceFactory;
-use OAuth\Common\Storage\Session;
-use OAuth\Common\Consumer\Credentials;
-use OAuth\Common\Http\Uri\UriFactory;
-
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
 ini_set('session.gc_maxlifetime', 7*24*3600);
@@ -22,6 +16,8 @@ define("USER_TO_SERVER_RATIO", 100);
 define("WORKER_LIMIT", 50);
 
 class WebsiteAPI extends API{
+    private $rawPost = array();
+
     public function __construct($request) {
         if (session_status() == PHP_SESSION_NONE) {
             session_start();
@@ -29,6 +25,8 @@ class WebsiteAPI extends API{
 
         $this->loadConfig();
         $this->initDB();
+        // Passwords are hashed as typed, so keep them before the blanket escaping below.
+        $this->rawPost = $_POST;
         $this->sanitizeHTTPParameters();
 
         parent::__construct($request);
@@ -167,30 +165,108 @@ class WebsiteAPI extends API{
             return $this->getUsers("SELECT * FROM User WHERE isRunning=1");
         } 
         
-        // Github calls this once a user has granted us access to their profile info
-        if(isset($_GET["githubCallback"]) && isset($_GET["code"])) {
-            $code = $_GET["code"];
+    }
 
-            $serviceFactory = new ServiceFactory();
-            $credentials = new Credentials($this->config['oauth']['githubClientID'], $this->config['oauth']['githubClientSecret'], NULL);
-            $gitHub = $serviceFactory->createService('GitHub', $credentials, new Session(), array('user', 'user:email'));
-            $gitHub->requestAccessToken($code);
-            $githubUser = json_decode($gitHub->request('user'), true);
-            $email = json_decode($gitHub->request('user/emails'), true)[0];
+    //------------------------------------- ACCOUNTS ----------------------------------------\\
+    // Username/password accounts, replacing GitHub OAuth. Sign-up needs the
+    // invite code from halite.ini ([auth] inviteCode).
+    // -------------------------------------------------------------------------------------\\
 
-            if($this->numRows("SELECT COUNT(*) FROM User WHERE oauthProvider=1 and oauthID={$githubUser['id']}") > 0) { // Already signed up
-                
-                $_SESSION['userID'] = $this->select("SELECT userID FROM User WHERE oauthProvider=1 and oauthID={$githubUser['id']}")['userID'];
-            } else { // New User
-                $numActiveUsers = $this->numRows("SELECT COUNT(*) FROM User WHERE isRunning=1"); 
-                $this->insert("INSERT INTO User (username, githubEmail, oauthID, oauthProvider, rank) VALUES ('{$githubUser['login']}', '{$email}', {$githubUser['id']}, 1, {$numActiveUsers})");
-                $_SESSION['userID'] = $this->mysqli->insert_id;
-            }
-
-            if(isset($_GET['redirectURL'])) header("Location: {$_GET['redirectURL']}");
-            else header("Location: ".WEB_DOMAIN);
+    private function requirePost() {
+        if($this->method != 'POST') {
+            header($_SERVER["SERVER_PROTOCOL"]." 405 Method Not Allowed");
             die();
-        } 
+        }
+    }
+
+    private function fail($message, $status = 400) {
+        $this->status = $status;
+        return array("error" => $message);
+    }
+
+    private function startUserSession($userID) {
+        session_regenerate_id(true);
+        $_SESSION = array('userID' => $userID);
+    }
+
+    /* Register Endpoint
+     *
+     * POST username, password, inviteCode. Creates the account and signs it in.
+     */
+    protected function register() {
+        $this->requirePost();
+        $username = isset($this->rawPost['username']) ? trim($this->rawPost['username']) : '';
+        $password = isset($this->rawPost['password']) ? $this->rawPost['password'] : '';
+        $inviteCode = isset($this->rawPost['inviteCode']) ? trim($this->rawPost['inviteCode']) : '';
+
+        $expected = isset($this->config['auth']['inviteCode']) ? (string)$this->config['auth']['inviteCode'] : '';
+        if($expected === '' || !hash_equals($expected, $inviteCode)) {
+            sleep(1);
+            return $this->fail("That invite code isn't right.", 403);
+        }
+        // Usernames end up in shell commands on the worker, so keep them plain.
+        if(!preg_match('/^[A-Za-z0-9_-]{2,32}$/', $username)) {
+            return $this->fail("Usernames are 2-32 characters: letters, numbers, - and _.");
+        }
+        if(strlen($password) < 8) {
+            return $this->fail("Passwords need at least 8 characters.");
+        }
+        if($this->numRows("SELECT COUNT(*) FROM User WHERE username='{$username}'") > 0) {
+            return $this->fail("That username is taken.", 409);
+        }
+
+        $numActiveUsers = $this->numRows("SELECT COUNT(*) FROM User WHERE isRunning=1");
+        $this->insert("INSERT INTO User (username, oauthID, oauthProvider, isEmailGood, organization, rank) VALUES ('{$username}', 0, 0, 1, 'Other', {$numActiveUsers})");
+        $userID = intval($this->mysqli->insert_id);
+        if($userID == 0) return $this->fail("Couldn't create the account.", 500);
+
+        $hash = $this->mysqli->real_escape_string(password_hash($password, PASSWORD_DEFAULT));
+        $this->insert("INSERT INTO UserAuth (userID, passwordHash) VALUES ({$userID}, '{$hash}')");
+
+        $this->startUserSession($userID);
+        return array("userID" => $userID);
+    }
+
+    /* Login Endpoint
+     *
+     * POST username, password.
+     */
+    protected function login() {
+        $this->requirePost();
+        $username = isset($this->rawPost['username']) ? trim($this->rawPost['username']) : '';
+        $password = isset($this->rawPost['password']) ? $this->rawPost['password'] : '';
+
+        $row = $this->select("SELECT u.userID, a.passwordHash FROM User u INNER JOIN UserAuth a ON a.userID=u.userID WHERE u.username='".$this->mysqli->real_escape_string($username)."'");
+        if(empty($row) || !password_verify($password, $row['passwordHash'])) {
+            sleep(1);
+            return $this->fail("Wrong username or password.", 401);
+        }
+
+        $this->startUserSession(intval($row['userID']));
+        return array("userID" => intval($row['userID']));
+    }
+
+    /* Password Endpoint
+     *
+     * POST currentPassword, newPassword while signed in.
+     */
+    protected function password() {
+        $this->requirePost();
+        if(!$this->isLoggedIn()) return $this->fail("Sign in first.", 401);
+        $userID = intval($_SESSION['userID']);
+        $current = isset($this->rawPost['currentPassword']) ? $this->rawPost['currentPassword'] : '';
+        $new = isset($this->rawPost['newPassword']) ? $this->rawPost['newPassword'] : '';
+
+        $row = $this->select("SELECT passwordHash FROM UserAuth WHERE userID={$userID}");
+        if(empty($row) || !password_verify($current, $row['passwordHash'])) {
+            sleep(1);
+            return $this->fail("Your current password is wrong.", 401);
+        }
+        if(strlen($new) < 8) return $this->fail("Passwords need at least 8 characters.");
+
+        $hash = $this->mysqli->real_escape_string(password_hash($new, PASSWORD_DEFAULT));
+        $this->insert("UPDATE UserAuth SET passwordHash='{$hash}' WHERE userID={$userID}");
+        return "Success";
     }
 
     /* Email Endpoint
@@ -229,9 +305,7 @@ class WebsiteAPI extends API{
             $this->sendNotification($user, "Email Verification", "<p>Click <a href='".WEB_DOMAIN."api/web/email?verificationCode=$verificationCode'>here</a> to verify your email address.</p>", 0, false, true);
         } else if(isset($_GET['verificationCode'])) {
             if($user == null) {
-                $emailCallbackURL = urlencode(WEB_DOMAIN."api/web/email?".$_SERVER['QUERY_STRING']);
-                $githubCallbackURL = urlencode(WEB_DOMAIN."api/web/user?githubCallback=1&redirectURL={$emailCallbackURL}");
-                header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=".GITHUB_CLIENT_ID."&redirect_uri={$githubCallbackURL}");
+                header("Location: ".WEB_DOMAIN."login.php");
                 die();
             }
 
@@ -254,9 +328,8 @@ class WebsiteAPI extends API{
     protected function emailList() {
         $user = $this->getLoggedInUser();
         if($user == null) {
-            $emailCallbackURL = urlencode(WEB_DOMAIN."api/web/emailList?".$_SERVER['QUERY_STRING']);
-            $githubCallbackURL = urlencode(WEB_DOMAIN."api/web/user?githubCallback=1&redirectURL={$emailCallbackURL}");
-            header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=".GITHUB_CLIENT_ID."&redirect_uri={$githubCallbackURL}");
+            header("Location: ".WEB_DOMAIN."login.php");
+            die();
         }
 
         if(isset($_GET['unsubscribe'])) {
@@ -382,9 +455,7 @@ class WebsiteAPI extends API{
         // Follows the Discource sso detailed here: https://meta.discourse.org/t/official-single-sign-on-for-discourse/13045
         if(isset($_GET['sso']) && isset($_GET['sig'])) {
             if(!$this->isLoggedIn()) {
-                $forumsCallbackURL = urlencode(WEB_DOMAIN."api/web/forums?".http_build_query(array("sig" => $_GET['sig'], "sso" => $_GET['sso'])));
-                $githubCallbackURL = urlencode(WEB_DOMAIN."api/web/user?githubCallback=1&redirectURL={$forumsCallbackURL}");
-                header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=".GITHUB_CLIENT_ID."&redirect_uri={$githubCallbackURL}");
+                header("Location: ".WEB_DOMAIN."login.php");
                 die();
             }
 

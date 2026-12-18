@@ -45,14 +45,10 @@
                 <p>Winners are simply the highest ranked players on the <a href="https://2016.halite.io/leaderboard.php">leaderboard</a> at the end of the competition. So, submit early and often!</p>
 
                 <h3>Is there a prize for the winners?</h3>
-                <p>Pride! Bragging rights! Internet royalty!<br>The results of the competition will be officially announced with a link to best players Github profiles.</p>
+                <p>Pride! Bragging rights! Internet royalty!<br>The results of the competition will be officially announced.</p>
 
                 <h3>What information do you store about me?</h3> 
-                <p>We store the email, username, and unique identifier that Github provides when you login to the halite.io website via Github OAuth.</p>
-
-                <h3>How do you determine my organization?</h3>
-                <p>We check to see if the domain of the email associated with your Github account is on our <a href="https://github.com/HaliteChallenge/Halite/blob/master/website/organizationWhitelist.txt">whitelist</a>.</p>
-                <p>Is your organization not on there? <a href="https://github.com/HaliteChallenge/Halite/edit/master/website/organizationWhitelist.txt">Edit the whitelist</a> and send us a pull request! We'll make sure to tag all members of your organization who have already signed up.</p>
+                <p>Your username and a salted hash of your password. Nothing else about you.</p>
 
                 <h2>Bot Programming</h2>
 

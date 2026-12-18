@@ -17,9 +17,9 @@
                 <h1>Getting Started</h1>
                 <p>In this short tutorial, we will explain how to submit your first bot and get your name on the Halite leaderboard.</p>
                 
-                <h3>Register using Github</h3>
+                <h3>Create an account</h3>
 
-                <p>You will need a Github account in order to participate in the Halite tournament. If you don't have a Github account, please create a new account <a href="https://github.com/join"> here</a>. Sign up for Halite by clicking "Login with Github" at the top right of this page.</p>
+                <p>Click "Sign in" at the top right of this page and create an account. You'll need the invite code from whoever runs this server.</p>
 
                 <h3>Download a Starter Package</h3>
 

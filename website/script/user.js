@@ -13,8 +13,8 @@ $(function() {
             var score = Math.round((this.user.mu-(3*this.user.sigma))*100)/100;
 
             var vr = "<span style='color: #0092a1;'>|</span>";
-            this.$profileImage.attr("src", "https://avatars.githubusercontent.com/u/"+this.user["oauthID"]);
-            this.$name.html("<a href='https://github.com/" + this.user['username'] + "'>" + this.user['username'] + "</a>");
+            this.$profileImage.attr("src", avatarURL(this.user['username']));
+            this.$name.text(this.user['username']);
 
             this.$primaryInfo.append("<a href='leaderboard.php?userID="+this.user["userID"]+"'>Rank " + this.user['rank']+"</a>");
             this.$primaryInfo.append("<br>");
@@ -188,7 +188,7 @@ $(function() {
             playersList = game.users.filter(function(player) {
                 return player.userID != userID;
             }).map(function(player) {
-                return "<a href='user.php?userID="+player.userID+"'><img src='https://avatars1.githubusercontent.com/u/"+player.oauthID+"?s=20' style='border-radius: 2px; width: 20px; height: 20px;' title='("+player.userRank+") "+player.username+"'></a>";
+                return "<a href='user.php?userID="+player.userID+"'><img src='"+avatarURL(player.username)+"' style='border-radius: 2px; width: 20px; height: 20px;' title='("+player.userRank+") "+player.username+"'></a>";
             }).join(" ");
 
             var thisUser = game.users.find(function(p){return parseInt(p.userID)==userID;});
