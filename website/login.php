@@ -68,7 +68,9 @@
                         window.location.href = "user.php?userID=" + result.userID;
                     })
                     .fail(function(xhr) {
-                        var message = (xhr.responseJSON && xhr.responseJSON.error) || "Something went wrong. Try again.";
+                        var message = (xhr.responseJSON && xhr.responseJSON.error) ||
+                            ("Something went wrong (HTTP " + xhr.status + "). " +
+                             $("<div>").html(xhr.responseText || "").text().trim().slice(0, 200));
                         $("#" + errorID).text(message);
                         $button.prop("disabled", false);
                     });

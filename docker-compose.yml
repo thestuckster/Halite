@@ -35,7 +35,8 @@ services:
     <<: *common
     image: mariadb:10.11
     # Old code relies on non-strict inserts; MariaDB also keeps `rank` usable as a column name.
-    command: ["--sql-mode=", "--character-set-server=latin1"]
+    # (No server charset override: schema.sql sets latin1 on every table itself.)
+    command: ["--sql-mode="]
     environment:
       MARIADB_DATABASE: Halite  # schema.sql creates and uses `Halite`
       MARIADB_USER: halite

@@ -323,6 +323,12 @@ The site isn't accepting the worker. Check that `WORKER_API_KEY` in `.env` equal
 docker compose exec db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" Halite -e "SELECT * FROM Worker"'
 ```
 
+**`db` keeps restarting with `COLLATION 'utf8mb4_general_ci' is not valid for CHARACTER SET 'latin1'`.**
+An earlier version of this branch passed `--character-set-server=latin1` to MariaDB, which
+conflicts with the official image's default collation. Pull the latest `vps-lite` and run
+`docker compose up -d`. The database never got as far as initializing, so no data is lost
+and no reset is needed.
+
 **The site says "There seems to be a problem with our database".**
 Check `docker compose logs db`, and that `[database] name` in `halite.ini` is `Halite`
 (capital H).
