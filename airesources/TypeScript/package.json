@@ -1,0 +1,12 @@
+{
+  "name": "halite-typescript-starter",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p .",
+    "game": "tsc -p . && ./halite -d \"30 30\" \"node MyBot.js\" \"node RandomBot.js\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

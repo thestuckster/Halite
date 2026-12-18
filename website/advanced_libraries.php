@@ -39,28 +39,19 @@
                 <p>If your library isn't on a package manager that supports local installation and you can’t download it with <code>curl</code>, you are going to have to compile it on our game servers. Include the source of you library in your bot's zip file and put compilation instructions in the <code>install.sh</code> file.</p>
 
                 <h4>Preinstalled Libraries</h4>
-                <p>For convenience's sake, we include <code>tensorflow</code>, <code>keras</code> (using a <code>tensorflow</code> backend), <code>numpy</code>, <code>scipy</code>, <code>scikit-learn</code>, <code>pillow</code>, and <code>h5py</code> on our game servers. Just import these libraries from your python files like normal!</p>
+                <p>For convenience's sake, we include <code>numpy</code> and <code>scipy</code> on our game servers. Just import them from your python files like normal!</p>
 
                 <h3>Compilation</h3>
 
-                <p>Bot compilation is done using <a href="https://github.com/HaliteChallenge/Halite/blob/master/worker/compiler.py">this autocompile script</a>. Many languages will be properly autodetected and compiled if needed without the need for an <code>install.sh</code> script.</p>
+                <p>Bot compilation is done using <a href="https://github.com/thestuckster/Halite/blob/vps-lite/worker/compiler.py">this autocompile script</a>. Many languages will be properly autodetected and compiled if needed without the need for an <code>install.sh</code> script.</p>
 
                 <p>Your main file must be called <code>MyBot</code>. Your language is recognized using the file extension of your <code>MyBot</code> file. The appropriate file extensions for each language are:</p>
 
                 <ul>
-                <li>Java - <code>.java</code></li>
-                <li>Python - <code>.py</code></li>
-                <li>C++ - <code>.cpp</code> and <code>.h(pp)</code></li>
-                <li>C# - <code>.cs</code></li>
-                <li>Rust - <code>.toml</code> (for your <code>Cargo.toml</code>) and <code>.rs</code> (for your Rust source)</li>
-                <li>Scala - <code>.scala</code></li>
-                <li>Ruby - <code>.rb</code></li>
-                <li>Go - <code>.go</code></li>
-                <li>PHP - <code>.php</code></li>
+                <li>TypeScript - <code>.ts</code></li>
                 <li>JavaScript - <code>.js</code></li>
-                <li>OCaml - <code>.ml</code></li>
-                <li>Clojure - <code>.clj</code></li>
-                <li>C - <code>.c</code></li>
+                <li>Go - <code>.go</code></li>
+                <li>Python - <code>.py</code></li>
                 </ul>
 
                 <p>See the <a href="advanced_game_server.php">Game Server Reference</a> for details about compiler and runtime versions.</p>

@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import sys
 import time
+
+import sandbox
 from optparse import OptionParser
 
 try:
@@ -64,24 +66,32 @@ def nukeglob(pattern):
                 raise
 
 def _run_cmd(cmd, working_dir, timelimit):
-    absoluteWorkingDir = os.path.abspath(working_dir)
-    cmd = "docker run -i -v "+absoluteWorkingDir+":"+absoluteWorkingDir+" mntruell/halite_sandbox:latest sh -c \"cd "+absoluteWorkingDir+"; "+cmd+"\""
-    print(cmd)
-    process = subprocess.Popen(cmd, cwd=working_dir, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.PIPE)
+    """Runs a shell command inside a throwaway sandbox container.
 
+    Returns (stdout_lines, error_lines). error_lines is empty when the command
+    exits 0; otherwise it holds stderr, stdout and the exit code, so compilers
+    that report errors on stdout (tsc) still surface them to the player.
+    """
+    absoluteWorkingDir = os.path.abspath(working_dir)
+    # The sandbox runs as an unprivileged user, so it must be able to write here.
+    os.system("chmod -R a+rwX " + absoluteWorkingDir)
+    docker_cmd = sandbox.docker_run_args(absoluteWorkingDir, mode="compile") + \
+        ["sh", "-c", "cd " + absoluteWorkingDir + " && " + cmd]
+    print(" ".join(docker_cmd))
+    process = subprocess.Popen(docker_cmd, cwd=working_dir, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
     try:
         rawOut, rawErrors = process.communicate(timeout=timelimit)
-        outString = rawOut.decode("utf-8").strip()
-        out = outString.split("\n") if outString.isspace() == False and outString != "" else None
-
-        errorsString = rawErrors.decode("utf-8").strip()
-        errors = errorsString.split("\n") if errorsString.isspace() == False and errorsString != "" else None
-    except TimeoutExpired as e:
+        out = [l for l in rawOut.decode("utf-8", "replace").strip().split("\n") if l.strip()]
+        stderr = [l for l in rawErrors.decode("utf-8", "replace").strip().split("\n") if l.strip()]
+        errors = [] if process.returncode == 0 else \
+            stderr + out + ["Command exited with status %d: %s" % (process.returncode, cmd)]
+    except subprocess.TimeoutExpired:
+        process.kill()
         out = []
-        errors = ["Compilation timed out with command %s" % (cmd,)]
-
-    os.system("docker kill $(docker ps -aq)")
-    os.system("docker rm $(docker ps -aq)")
+        errors = ["Compilation timed out after %d seconds: %s" % (timelimit, cmd)]
+    finally:
+        sandbox.cleanup()
     return out, errors
 
 
@@ -240,209 +250,42 @@ class TargetCompiler(Compiler):
             pass
         return True
 
-PYTHON_EXT_COMPILER = '''"from distutils.core import setup
-from distutils.extension import read_setup_file
-setup(ext_modules = read_setup_file('setup_exts'), script_args = ['-q', 'build_ext', '-i'])"'''
-
-comp_args = {
-    "Ada"           : [["gcc-4.4", "-O3", "-funroll-loops", "-c"],
-                             ["gnatbind"],
-                             ["gnatlink", "-o", BOT]],
-    "C"             : [["gcc", "-O3", "-funroll-loops", "-c"],
-                             ["gcc", "-O2", "-lm", "-o", BOT]],
-    "C#"            : [["mcs", "-warn:0", "-optimize+", "-pkg:dotnet", "-out:%s.exe" % BOT]],
-    "Clojure"     : [["lein", "uberjar"]],
-    "VB"            : [["vbnc", "-out:%s.exe" % BOT]],
-    "C++"         : [["g++", "-O3", "-w", "-std=c++11", "-c"],
-                             ["g++", "-O2", "-lm", "-std=c++11", "-o", BOT]],
-    "D"             : [["dmd", "-O", "-inline", "-release", "-noboundscheck", "-of" + BOT]],
-    "Groovy"    : [["groovyc"],
-                             ["jar", "cfe", BOT + ".jar", BOT]],
-    "Haskell" : [["ghc", "--make", BOT + ".hs", "-O", "-v0"]],
-    "Java"        : [["javac", "-encoding", "UTF-8", "-J-Xmx%sm" % (MEMORY_LIMIT)]],
-    "Lisp"      : [['sbcl', '--dynamic-space-size', str(MEMORY_LIMIT), '--script', BOT + '.lisp']],
-    "OCaml"     : [["ocamlbuild -lib unix", BOT + ".native"]],
-    "Pascal"    : [["fpc", "-Mdelphi", "-Si", "-O3", "-Xs", "-v0", "-o" + BOT]],
-    "Python"   : [["python3", "-c", PYTHON_EXT_COMPILER]],
-    "Rust"      : [["cargo", "build", "--release", "-q"]],
-    "Scala"     : [["scalac"]],
-    }
-
-targets = {
-    "C"     : { ".c" : ".o" },
-    "C++" : { ".c" : ".o", ".cpp" : ".o", ".cc" : ".o" },
-    }
-
 Language = collections.namedtuple("Language",
         ['name', 'out_file', 'main_code_file', 'command', 'nukeglobs',
             'compilers']
         )
 
+TSC_ARGS = ["tsc", "--target", "ES2020", "--module", "commonjs",
+            "--esModuleInterop", "--skipLibCheck",
+            "--noEmitOnError", "--types", "node",
+            "--typeRoots", "/usr/local/lib/node_modules/@types", "MyBot.ts"]
+
+# go.mod present -> module build; otherwise the starter kit's GOPATH layout (src/hlt).
+GO_BUILD = ('if [ -f go.mod ]; then go build -o MyBot .; '
+            'else GOPATH="$(pwd)" GO111MODULE=off go build -o MyBot MyBot.go; fi')
+
+# Supported languages. Order matters only for the TypeScript/JavaScript tie-break
+# in detect_language.
 languages = (
-    Language("Ada", BOT, "MyBot.adb",
-        "./MyBot",
-        ["*.ali"],
-        [(["*.adb"], ExternalCompiler(comp_args["Ada"][0])),
-            (["MyBot.ali"], ExternalCompiler(comp_args["Ada"][1])),
-            (["MyBot.ali"], ExternalCompiler(comp_args["Ada"][2]))]
-    ),
-    Language("C", BOT, "MyBot.c",
-        "./MyBot",
-        ["*.o", BOT],
-        [(["*.c"], TargetCompiler(comp_args["C"][0], targets["C"])),
-            (["*.o"], ExternalCompiler(comp_args["C"][1]))]
-    ),
-    Language("C#", BOT +".exe", "MyBot.cs",
-        "mono MyBot.exe",
-        [BOT + ".exe"],
-        [(["*.cs"], ExternalCompiler(comp_args["C#"][0]))]
-    ),
-    Language("VB", BOT +".exe", "MyBot.vb",
-        "mono MyBot.exe",
-        [BOT + ".exe"],
-        [(["*.vb"],
-            ExternalCompiler(comp_args["VB"][0], out_files=['MyBot.exe']))]
-    ),
-    Language("C++", BOT, "MyBot.cpp",
-        "./MyBot",
-        ["*.o", BOT],
-        [
-            (["*.c", "*.cpp", "*.cc"],
-                TargetCompiler(comp_args["C++"][0], targets["C++"])),
-            (["*.o"], ExternalCompiler(comp_args["C++"][1]))
-        ]
-    ),
-    Language("Clojure", "target/"+BOT +".jar", "project.clj",
-        "java -cp target/MyBot.jar MyBot",
+    Language("TypeScript", BOT + ".js", "MyBot.ts",
+        "node MyBot.js",
         [],
-        [([""], ErrorFilterCompiler(comp_args["Clojure"][0], filter_stderr="(Retrieving|Compiling)"))]
+        [([""], ExternalCompiler(TSC_ARGS))]
     ),
-    Language("CoffeeScript", BOT +".coffee", "MyBot.coffee",
-        "coffee MyBot.coffee",
-        [],
-        [(["*.coffee"], ChmodCompiler("CoffeeScript"))]
-    ),
-    Language("D", BOT, "MyBot.d",
-        "./MyBot",
-        ["*.o", BOT],
-        [(["*.d"], ExternalCompiler(comp_args["D"][0]))]
-    ),
-    Language("Dart", BOT +".dart", "MyBot.dart",
-        "frogsh MyBot.dart",
-        [], [(["*.dart"], ChmodCompiler("Dart"))]),
-    Language("Erlang", "my_bot.beam", "my_bot.erl",
-        "erl -hms"+ str(MEMORY_LIMIT) +"m -smp disable -noshell -s my_bot start -s init stop",
-        ["*.beam"],
-        [(["*.erl"], ExternalCompiler(["erlc"], out_ext=".beam"))]
-    ),
-    Language("Go", BOT +".go", "MyBot.go",
-        "export GOPATH=\"$(pwd)\"; go run MyBot.go",
-        [],
-        [(["*.go"], ChmodCompiler("Go"))]
-    ),
-    Language("Groovy", BOT +".jar", "MyBot.groovy",
-        "java -Xmx" + str(MEMORY_LIMIT) + "m -cp MyBot.jar:/usr/share/groovy/embeddable/groovy-all-1.7.5.jar MyBot",
-        ["*.class, *.jar"],
-        [(["*.groovy"], ExternalCompiler(comp_args["Groovy"][0])),
-        (["*.class"], ExternalCompiler(comp_args["Groovy"][1]))]
-    ),
-    Language("Haskell", BOT, "MyBot.hs",
-        "./MyBot +RTS -M" + str(MEMORY_LIMIT) + "m",
-        [BOT],
-        [([""], ExternalCompiler(comp_args["Haskell"][0]))]
-    ),
-    Language("Java", BOT +".java", "MyBot.java",
-        "java MyBot",
-        ["*.class", "*.jar"],
-        [(["*.java"], ErrorFilterCompiler(comp_args["Java"][0], filter_stderr="Note:", out_files=["MyBot.class"]))]
-    ),
-    Language("JavaScript", BOT +".js", "MyBot.js",
+    Language("JavaScript", BOT + ".js", "MyBot.js",
         "node MyBot.js",
         [],
         [(["*.js"], ChmodCompiler("JavaScript"))]
     ),
-    Language("JAR", BOT +".jar", "MyBot.jar",
-        "java -jar MyBot.jar",
-        [],
-        [(["*.jar"], ChmodCompiler("JAR"))]
-    ),
-    Language("Julia", BOT +".jl", "MyBot.jl",
-        "julia MyBot.jl",
-        [],
-        [(["*.jl"], ChmodCompiler("Julia"))]
-    ),
-    Language("Lisp", BOT, "MyBot.lisp",
-        "./MyBot --dynamic-space-size " + str(MEMORY_LIMIT),
+    Language("Go", BOT, "MyBot.go",
+        "./MyBot",
         [BOT],
-        [([""], ExternalCompiler(comp_args["Lisp"][0]))]
+        [([""], ExternalCompiler([GO_BUILD]))]
     ),
-    Language("Lua", BOT +".lua", "MyBot.lua",
-        "luajit-2.0.0-beta5 MyBot.lua",
-        [],
-        [(["*.lua"], ChmodCompiler("Lua"))]
-    ),
-    Language("OCaml", BOT +".native", "MyBot.ml",
-        "./MyBot.native",
-        [BOT + ".native"],
-        [([""], ExternalCompiler(comp_args["OCaml"][0]))]
-    ),
-    Language("Octave", BOT + ".m", "MyBot.m",
-        "octave -qf MyBot.m",
-        [],
-        [(["*.m"], ChmodCompiler("Octave"))]
-    ),
-    Language("Pascal", BOT, BOT + ".pas",
-        "./" + BOT,
-        [BOT, "*.o", "*.ppu"],
-        [([BOT + ".pas"], ErrorFilterCompiler(comp_args["Pascal"][0],
-           stdout_is_error=True, skip_stdout=2,
-           filter_stderr='^/usr/bin/ld: warning: link.res contains output sections; did you forget -T\?$'))]
-    ),
-    Language("Perl", BOT +".pl", "MyBot.pl",
-        "perl MyBot.pl",
-        [],
-        [(["*.pl"], ChmodCompiler("Perl"))]
-    ),
-    Language("PHP", BOT +".php", "MyBot.php",
-        "php MyBot.php",
-        [],
-        [(["*.php"], ChmodCompiler("PHP"))]
-    ),
-    Language("Python", BOT +".py", "MyBot.py",
+    Language("Python", BOT + ".py", "MyBot.py",
         "python3 MyBot.py",
         ["*.pyc"],
-        [(["*.py"], ChmodCompiler("Python")),
-        (["setup_exts"], ErrorFilterCompiler(comp_args["Python"][0], separate=True, filter_stderr='-Wstrict-prototypes'))]
-    ),
-    Language("Racket", BOT +".rkt", "MyBot.rkt",
-        "racket MyBot.rkt",
-        [],
-        [(["*.rkt"], ChmodCompiler("Racket"))]
-    ),
-    Language("Ruby", BOT +".rb", "MyBot.rb",
-        "ruby MyBot.rb",
-        [],
-        [(["*.rb"], ChmodCompiler("Ruby"))]
-    ),
-    Language("Rust", "target/release/"+BOT, "Cargo.toml",
-        "target/release/MyBot",
-        [],
-        [([""], ErrorFilterCompiler(comp_args["Rust"][0], filter_stderr="warning:"))]
-    ),
-    Language("Scala", BOT +".scala", "MyBot.scala",
-        'scala -J-Xmx'+ str(MEMORY_LIMIT) +'m -howtorun:object MyBot',
-        ["*.scala, *.jar"],
-        [(["*.java"], ExternalCompiler(comp_args["Java"][0])), (["*.scala"], ExternalCompiler(comp_args["Scala"][0]))]
-    ),
-    Language("Scheme", BOT +".ss", "MyBot.ss",
-        "./MyBot",
-        [],
-        [(["*.ss"], ChmodCompiler("Scheme"))]
-    ),
-    Language("Tcl", BOT +".tcl", "MyBot.tcl",
-        "tclsh8.5 MyBot.tcl",
-        [],
-        [(["*.tcl"], ChmodCompiler("Tcl"))]
+        [(["*.py"], ChmodCompiler("Python"))]
     ),
 )
 
@@ -478,6 +321,10 @@ def detect_language(bot_dir):
         detected_langs = [
             lang for lang in languages if os.path.exists(lang.main_code_file)
         ]
+        names = set(l.name for l in detected_langs)
+        if names == {"TypeScript", "JavaScript"}:
+            # A TypeScript bot may ship its compiled MyBot.js; the .ts source wins.
+            detected_langs = [l for l in detected_langs if l.name == "TypeScript"]
         if len(detected_langs) > 1:
             return None, ['Found multiple MyBot.* files: \n'+
                           '\n'.join([l.main_code_file for l in detected_langs])]

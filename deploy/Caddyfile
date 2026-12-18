@@ -1,0 +1,14 @@
+# SITE_ADDRESS is your domain (automatic HTTPS), or ":80" for plain HTTP while testing.
+{$SITE_ADDRESS} {
+	encode gzip
+
+	# The worker API is for the internal worker only; it reaches `web` directly.
+	@manager path /api/manager /api/manager/*
+	respond @manager 404
+
+	request_body {
+		max_size 25MB
+	}
+
+	reverse_proxy web:80
+}

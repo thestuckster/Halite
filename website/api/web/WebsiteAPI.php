@@ -231,7 +231,7 @@ class WebsiteAPI extends API{
             if($user == null) {
                 $emailCallbackURL = urlencode(WEB_DOMAIN."api/web/email?".$_SERVER['QUERY_STRING']);
                 $githubCallbackURL = urlencode(WEB_DOMAIN."api/web/user?githubCallback=1&redirectURL={$emailCallbackURL}");
-                header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=2b713362b2f331e1dde3&redirect_uri={$githubCallbackURL}");
+                header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=".GITHUB_CLIENT_ID."&redirect_uri={$githubCallbackURL}");
                 die();
             }
 
@@ -256,7 +256,7 @@ class WebsiteAPI extends API{
         if($user == null) {
             $emailCallbackURL = urlencode(WEB_DOMAIN."api/web/emailList?".$_SERVER['QUERY_STRING']);
             $githubCallbackURL = urlencode(WEB_DOMAIN."api/web/user?githubCallback=1&redirectURL={$emailCallbackURL}");
-            header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=2b713362b2f331e1dde3&redirect_uri={$githubCallbackURL}");
+            header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=".GITHUB_CLIENT_ID."&redirect_uri={$githubCallbackURL}");
         }
 
         if(isset($_GET['unsubscribe'])) {
@@ -366,7 +366,7 @@ class WebsiteAPI extends API{
             // AWS auto scaling
             $numActiveUsers = $this->numRows("SELECT COUNT(*) FROM User WHERE isRunning=1"); 
             $numWorkers = $this->numRows("SELECT COUNT(*) FROM Worker");
-            if($numWorkers > 0 && $numWorkers < WORKER_LIMIT && $numActiveUsers / $numWorkers > USER_TO_SERVER_RATIO) {
+            if(!empty($this->config['aws']['autoscaleWorkers']) && $numWorkers > 0 && $numWorkers < WORKER_LIMIT && $numActiveUsers / $numWorkers > USER_TO_SERVER_RATIO) {
                 echo shell_exec("python3 openNewWorker.py > /dev/null 2>/dev/null &");
             }
 
@@ -384,7 +384,7 @@ class WebsiteAPI extends API{
             if(!$this->isLoggedIn()) {
                 $forumsCallbackURL = urlencode(WEB_DOMAIN."api/web/forums?".http_build_query(array("sig" => $_GET['sig'], "sso" => $_GET['sso'])));
                 $githubCallbackURL = urlencode(WEB_DOMAIN."api/web/user?githubCallback=1&redirectURL={$forumsCallbackURL}");
-                header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=2b713362b2f331e1dde3&redirect_uri={$githubCallbackURL}");
+                header("Location: https://github.com/login/oauth/authorize?scope=user:email&client_id=".GITHUB_CLIENT_ID."&redirect_uri={$githubCallbackURL}");
                 die();
             }
 
@@ -522,6 +522,33 @@ class WebsiteAPI extends API{
         return "You aren't logged into your Halite account or are trying to access the error log of another contestant.";
     }
     
+    /* Replay Endpoint
+     *
+     * Serves a gzipped replay file from storage. The original site linked the
+     * visualizer straight to a public bucket; this keeps storage private.
+     */
+    protected function replay() {
+        if(isset($_GET['name']) && preg_match('/^[A-Za-z0-9_.-]+\.hlt$/', $_GET['name'])) {
+            try {
+                $result = $this->loadAwsSdk()->createS3()->getObject([
+                    'Bucket' => REPLAY_BUCKET,
+                    'Key'    => $_GET['name']
+                ]);
+            } catch (Exception $e) {
+                header($_SERVER["SERVER_PROTOCOL"]." 404 Not Found");
+                die();
+            }
+            // Raw gzip bytes; the visualizer gunzips them itself, so no Content-Encoding.
+            header("Content-Type: application/octet-stream");
+            header("Cache-Control: public, max-age=31536000, immutable");
+            header("Content-Length: ".strlen($result['Body']));
+            echo $result['Body'];
+            die();
+        }
+        header($_SERVER["SERVER_PROTOCOL"]." 404 Not Found");
+        die();
+    }
+
     /* Session Endpoint
      *
      * Encapsulates the logged in user's info
@@ -536,7 +563,7 @@ class WebsiteAPI extends API{
         
         // Log out a user
         else if($this->method == 'DELETE') {
-            if(isset($_SESSION['userID'])) {
+            if(isset($_SESSION['userID']) && !empty($this->config['forums']['apiKey'])) {
                 $this->logOutForums($this->getForumsID($_SESSION['userID']));
             }
             session_destroy();

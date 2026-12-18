@@ -15,37 +15,20 @@
                 <h1>Downloads</h1>
 
                 <h2>Starter Packages</h2>
-                <p>
-                    On December 31st, we patched the version of the Java starter package that we had released on December 30th.
-                </p>
-                <h3>Official Packages</h3>
                 <ul>
+                    <li><a href="downloads/starterpackages/Halite-TypeScript-Starter-Package.zip">TypeScript (Node.js 22)</a></li>
+                    <li><a href="downloads/starterpackages/Halite-JavaScript-Starter-Package.zip">JavaScript (Node.js 22)</a></li>
+                    <li><a href="downloads/starterpackages/Halite-Go-Starter-Package.zip">Go 1.23</a></li>
                     <li><a href="downloads/starterpackages/Halite-Python-Starter-Package.zip">Python 3</a></li>
-                    <li><a href="downloads/starterpackages/Halite-Java-Starter-Package.zip">Java 8</a></li>
-                    <li><a href="downloads/starterpackages/Halite-C++-Starter-Package.zip">C++ 11</a></li>
                 </ul>
-                <h3>Community Packages</h3>
-                <ul>
-                    <li><a href="downloads/starterpackages/Halite-C%23-Starter-Package.zip">C# 6.0</a></li>
-                    <li><a href="downloads/starterpackages/Halite-Rust-Starter-Package.zip">Rust 1.10</a></li>
-                    <li><a href="downloads/starterpackages/Halite-Scala-Starter-Package.zip">Scala 2.10.4</a></li>
-                    <li><a href="downloads/starterpackages/Halite-Ruby-Starter-Package.zip">Ruby 2.3.1</a></li>
-                    <li><a href="downloads/starterpackages/Halite-Go-Starter-Package.zip">Go 1.6</a></li>
-                    <li><a href="downloads/starterpackages/Halite-PHP-Starter-Package.zip">PHP 7.0</a></li>
-                    <li><a href="downloads/starterpackages/Halite-JavaScript-Starter-Package.zip">Node.js (JavaScript) 7.1.0</a></li>
-                    <li><a href="downloads/starterpackages/Halite-OCaml-Starter-Package.zip">OCaml 4.01.0</a></li>
-                    <li><a href="downloads/starterpackages/Halite-Clojure-Starter-Package.zip">Clojure 1.8.0</a></li>
-                    <li><a href="downloads/starterpackages/Halite-C-Starter-Package.zip">C</a></li>
-                    <li><a href="downloads/starterpackages/Halite-Julia-Starter-Package.zip">Julia 0.5.0</a></li>
-                </ul>
-                </p>
 
                 <h2>Game Environment</h2>
                 <p>The environment is on version <b>1.1</b>. This version of the environment was posted on December 9th.</p>
 
                 <h3>Linux/macOS</h3>
                 <p>Execute:</p>
-                <pre><code>sh -c "$(curl -fsSL https://raw.githubusercontent.com/HaliteChallenge/Halite/master/environment/install.sh)"</code></pre>
+                <?php $siteURL = htmlspecialchars(rtrim($config['site']['url'], '/')); ?>
+                <pre><code>curl -fsSL <?php echo $siteURL; ?>/downloads/environment/HaliteEnvironment-Source.zip -o env.zip && unzip -q env.zip -d halite-env && make -C halite-env && mv halite-env/halite . && rm -r env.zip halite-env</code></pre>
                 <p>You should see a file titled "halite" in your current directory. This is the game environment. Put it in the root directory of your starter package.</p>
 
                 <h3>Windows</h3>

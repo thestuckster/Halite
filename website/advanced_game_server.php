@@ -27,72 +27,32 @@
                 </p>
 
                 <h3>Sandbox</h3>
-                <p>During compilation and games, players are run as unprivileged users in a sandbox which limits memory, processing power, execution time, disk space, and internet access. The sandbox is a docker container defined by this <a href="https://github.com/HaliteChallenge/Halite/blob/master/worker/Dockerfile">Dockerfile</a>, running on top of Docker 1.6.2. If you think that there is an issue with the sandbox, please email us at <a href="mailto:halite@halite.io">halite@halite.io</a></b>.
+                <p>During compilation and games, bots run as an unprivileged user in a Docker container with a read-only filesystem, limited memory, CPU and process count, and no internet access. Only the bot's own folder and <code>/tmp</code> are writable. The sandbox image is defined by <a href="https://github.com/thestuckster/Halite/blob/vps-lite/worker/sandbox.Dockerfile">this Dockerfile</a>.</p>
 
                     <h3>Compilation</h3>
-                    <p>Bot compilation is done using <a href="https://github.com/HaliteChallenge/Halite/blob/master/worker/compiler.py">this autocompile script</a>.</p>
-                    <p>To facilitate the installation of custom software, we allow users to include an install script. If a file named <code>install.sh</code> exists in your submission, it is run as a bash script under the root user in a sandbox with internet access and 10 minutes of runtime. Bots may only read and write to their current directory, so all files that you want to be available at runtime must be installed locally. For more on using 3rd party libraries, click <a href="advanced_libraries.php">here</a>.</p>
+                    <p>Bot compilation is done using <a href="https://github.com/thestuckster/Halite/blob/vps-lite/worker/compiler.py">this autocompile script</a>, inside the same sandbox.</p>
+                    <p>If a file named <code>install.sh</code> exists in your submission, it is run before compilation with up to 10 minutes of runtime. By default the compile sandbox has no internet access, so vendor your dependencies into your zip (for example <code>node_modules/</code>, a Go <code>vendor/</code> folder, or <code>pip install --target .</code>).</p>
                     <p>
-                        Your main file must be called <code>MyBot</code>. Your language is recognized using the file extension of your <code>MyBot</code> file. The appropriate file extensions for each language are:
+                        Your main file must be called <code>MyBot</code>. Your language is recognized using the file extension of your <code>MyBot</code> file:
                         <ul>
-                            <li>Java - .java</li>
-                            <li>Python - .py</li>
-                            <li>C++ - .cpp and .h(pp)</li>
-                            <li>C# - .cs</li>
-                            <li>Rust - .toml (for your Cargo.toml) and .rs (for your Rust source)</li>
-                            <li>Scala - .scala</li>
-                            <li>Ruby - .rb</li>
-                            <li>Go - .go</li>
-                            <li>PHP - .php</li>
-                            <li>JavaScript - .js</li>
-                            <li>OCaml - .ml</li>
-                            <li>Clojure - .clj</li>
-                            <li>C - .c</li>
-                            <li>Julia - .jl</li>
+                            <li>TypeScript - <code>MyBot.ts</code> (compiled with <code>tsc</code> to <code>MyBot.js</code>; wins if <code>MyBot.js</code> is also present)</li>
+                            <li>JavaScript - <code>MyBot.js</code></li>
+                            <li>Go - <code>MyBot.go</code> (built with <code>go build</code>; uses your <code>go.mod</code> if present, otherwise the starter kit's GOPATH layout)</li>
+                            <li>Python - <code>MyBot.py</code></li>
                         </ul>
                     </p>
 
                     <p>
-                        The following compilers are used:
+                        The following versions are used:
                         <ul>
-                            <li>Java - javac 1.8.0_111</li>
-                            <li>C++ - g++ 4.8</li>
-                            <li>C# - mcs 4.6.1.0</li>
-                            <li>Rust - rustc 1.10.0</li>
-                            <li>Scala - scalac 2.10.4</li>
-                            <li>C - gcc 4.8</li>
-                        </ul>
-                    </p>
-
-                    <p>
-                        The following build automators are used:
-                        <ul>
-                            <li>Rust - cargo 0.11.0</li>
-                            <li>Clojure - lein 2.7.0</li>
-                        </ul>
-                    </p>
-
-                    <p>
-                        The following versions of each language are supported:
-                        <ul>
-                            <li>Java 8</li>
-                            <li>Python 3.4.3</li>
-                            <li>C++ 11</li>
-                            <li>C# 6.0</li>
-                            <li>Rust 1.10</li>
-                            <li>Scala 2.10.4</li>
-                            <li>Ruby 2.3.1</li>
-                            <li>Go 1.6</li>
-                            <li>PHP 7.0</li>
-                            <li>Node.js (JavaScript) 7.1.0</li>
-                            <li>OCaml 4.01.0</li>
-                            <li>Clojure 1.8.0</li>
-                            <li>Julia 0.5.0</li>
+                            <li>Node.js 22, TypeScript 5 (target ES2020, CommonJS)</li>
+                            <li>Go 1.23</li>
+                            <li>Python 3.11, with <code>numpy</code> and <code>scipy</code> preinstalled</li>
                         </ul>
                     </p>
 
                     <h3>Games</h3>
-                    <p>Bots are given <b>250 MB of RAM</b> and <b>equal amounts of CPU</b>.</p>
+                    <p>Bots are given <b>350 MB of RAM</b> and <b>one CPU core</b> each.</p>
                     <p>Currently, 20x20, 25x25, 30x30, 35x35, 40x40, 45x45, and 50x50 games are run. Games may be 2-6 player.</p>
                     <p>Games are always run using <a href="downloads.php">the most recent environment build</a>.</p>
                 </p>

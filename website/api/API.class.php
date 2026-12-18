@@ -5,11 +5,14 @@ use Aws\Sdk;
 require __DIR__ . '/../vendor/autoload.php';
 
 define("INI_PATH", dirname(__FILE__)."/../../halite.ini");
+$HALITE_INI = parse_ini_file(INI_PATH, true);
 define("COMPILE_BUCKET", "halitecompilebucket");
 define("BOT_BUCKET", "halitebotbucket");
 define("REPLAY_BUCKET", "halitereplaybucket");
 define("ERROR_LOG_BUCKET", "haliteerrorlogbucket");
-define("WEB_DOMAIN", "https://halite.io/");
+// Public base URL of the site, with a trailing slash (e.g. https://halite.example.com/).
+define("WEB_DOMAIN", rtrim($HALITE_INI["site"]["url"], "/")."/");
+define("GITHUB_CLIENT_ID", $HALITE_INI["oauth"]["githubClientID"]);
 
 abstract class API{
     /**
@@ -76,14 +79,21 @@ abstract class API{
 
     protected function loadAwsSdk() {
         $this->loadConfig();
-        putenv("AWS_ACCESS_KEY_ID=".$this->config["aws"]["accesskey"]);
-        putenv("AWS_SECRET_ACCESS_KEY=".$this->config["aws"]["secretaccesskey"]);
-
-        $sdk = new Aws\Sdk([
-            'region'   => 'us-east-1',
-            'version'  => 'latest'
-        ]);
-        return $sdk;
+        $aws = $this->config["aws"];
+        $options = [
+            'region'      => isset($aws["region"]) ? $aws["region"] : 'us-east-1',
+            'version'     => 'latest',
+            'credentials' => [
+                'key'    => $aws["accesskey"],
+                'secret' => $aws["secretaccesskey"]
+            ]
+        ];
+        // S3-compatible storage such as MinIO: custom endpoint, path-style URLs.
+        if(!empty($aws["endpoint"])) {
+            $options['endpoint'] = $aws["endpoint"];
+            $options['use_path_style_endpoint'] = true;
+        }
+        return new Aws\Sdk($options);
     }
 
     protected function sendNotification($recipientUser, $subject, $message, $mood, $doSendNotif=true, $alwaysSendEmail=false) {
@@ -93,11 +103,14 @@ abstract class API{
             $this->insert("INSERT INTO UserNotification (userID, title, body, mood) VALUES ({$recipientUser['userID']}, '{$subject}', '{$notificationMessage}', {$mood})");
         }
 
+        // Email is optional: leave [email] smtpHost empty to only use on-site notifications.
+        if(empty($this->config['email']['smtpHost'])) return;
+
         if($recipientUser['onEmailList'] == 1 || $alwaysSendEmail) {
             try {
                 $emailMessage = $message."<hr><p style='color: gray; font-size: 14px;'>To unsubscribe to these emails, click <a href='".WEB_DOMAIN."api/web/emailList?unsubscribe=1'>here</a>. To resubscribe, click <a href='".WEB_DOMAIN."api/web/emailList?subscribe=1'>here</a>.</p>";
 
-                $transporter = Swift_SmtpTransport::newInstance('smtp.sendgrid.net', 465, 'ssl')
+                $transporter = Swift_SmtpTransport::newInstance($this->config['email']['smtpHost'], intval($this->config['email']['smtpPort']), $this->config['email']['smtpEncryption'] ? $this->config['email']['smtpEncryption'] : null)
                     ->setUsername($this->config['email']['username'])
                     ->setPassword($this->config['email']['password']);
                 $mailer = Swift_Mailer::newInstance($transporter);

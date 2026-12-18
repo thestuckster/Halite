@@ -11,7 +11,7 @@
     <a href="local_visualizer.php">Visualize</a>
 </li>
 <li>
-  <a href="http://2016.forums.halite.io">Forums</a>
+  <a href="https://github.com/thestuckster/Halite">Source</a>
 </li>
 <li>
   <a href="about.php">About</a>

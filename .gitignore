@@ -452,3 +452,9 @@ screenlog.*
 
 node_modules
 /dist
+
+# Self-hosting secrets (deploy/setup.sh)
+.env
+halite.ini
+website/vendor/
+website/downloads/

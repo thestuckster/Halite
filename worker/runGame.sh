@@ -1,4 +1,8 @@
 #!/bin/bash
+# Usage: runGame.sh WIDTH HEIGHT NUMBOTS BOTDIR... BOTNAME...
+# Runs one game with every bot in its own sandbox container (see sandbox.py).
+# The worker parses the last lines of this script's output, so keep anything
+# printed after the game to a minimum.
 
 ENVIRONMENT="halite"
 RUNFILE="run.sh"
@@ -6,11 +10,9 @@ WORKINGPATH="workingPath"
 
 if [ ! -f $ENVIRONMENT ]; then
     echo "NO ENVIRONMENT!!"
-    cd ../environment
-    make clean
-    make 
-    mv halite ../worker
-    cd ../worker
+    make -C ../environment clean >/dev/null
+    make -C ../environment >/dev/null
+    mv ../environment/halite .
 fi
 
 WIDTH=$1
@@ -18,42 +20,33 @@ HEIGHT=$2
 NUMBOTS=$3
 BOTSTART=4
 
+rm -rf $WORKINGPATH
 mkdir $WORKINGPATH
 cp $ENVIRONMENT $WORKINGPATH
-for BOT in ${@:$BOTSTART:$NUMBOTS};
-    do mv $BOT $WORKINGPATH;
+for BOT in "${@:$BOTSTART:$NUMBOTS}"; do
+    mv "$BOT" $WORKINGPATH
 done
 
 cd $WORKINGPATH
-for BOT in ${@:$BOTSTART:$NUMBOTS}; do
-    chmod +x "$BOT/$RUNFILE";
-    chmod 755 "$BOT/$RUNFILE";
-done;
+ARGS=(-q -o -d "$WIDTH $HEIGHT")
+for i in $(seq $BOTSTART $((BOTSTART + NUMBOTS - 1))); do
+    BOT=${!i}
+    NAMEINDEX=$((i + NUMBOTS))
+    BOTNAME=${!NAMEINDEX}
 
-BOTSTARTCOMMANDS=""
-for i in `seq $BOTSTART $((4+$NUMBOTS-1))`;
-do
-    BOT=${!i};
-    
-    BOTNAMEINDEX=$(($i+$NUMBOTS));
-    BOTNAME=${!BOTNAMEINDEX};
-
-    BOTSTARTCOMMANDS+="\"/usr/bin/docker run --net=none --memory='350m' --cpu-shares=1024 --storage-opt size=10G -i -v $PWD/$BOT:$PWD/$BOT mntruell/halite_sandbox:latest sh -c 'cd $PWD/$BOT && ./$RUNFILE'\" "
-    BOTSTARTCOMMANDS+="\"$BOTNAME\" ";
+    # The sandbox runs as an unprivileged user; let it read and write its own folder.
+    chmod -R a+rwX "$PWD/$BOT"
+    SANDBOX=$(python3 ../sandbox.py game-cmd "$PWD/$BOT")
+    ARGS+=("$SANDBOX sh $RUNFILE" "$BOTNAME")
 done
 
-eval "chmod +x $ENVIRONMENT"
+chmod +x $ENVIRONMENT
+echo "./$ENVIRONMENT ${ARGS[*]}"
+./$ENVIRONMENT "${ARGS[@]}"
 
-RUN_GAME_COMMAND="./$ENVIRONMENT -q -o -d \"$WIDTH $HEIGHT\" $BOTSTARTCOMMANDS"
-echo $RUN_GAME_COMMAND;
-eval $RUN_GAME_COMMAND;
+python3 ../sandbox.py cleanup
 
-docker kill  $(docker ps -aq) >/dev/null
-docker rm -v $(docker ps -aq) >/dev/null
-
-rm /run/network/ifstate.veth*
-
-mv *.hlt ../
-mv *.log ../
+mv *.hlt ../ 2>/dev/null
+mv *.log ../ 2>/dev/null
 cd ..
-rm -r $WORKINGPATH
+rm -rf $WORKINGPATH
