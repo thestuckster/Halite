@@ -1,6 +1,5 @@
 <?php
 
-use Aws\Sdk;
 require __DIR__ . '/../../vendor/autoload.php';
 require_once '../API.class.php';
 
@@ -185,7 +184,7 @@ class ManagerAPI extends API{
 
             // Store replay file and error logs
             $replayName = null;
-            $s3Client = $this->loadAwsSdk()->createS3();
+            $s3Client = $this->storage();
             foreach($_FILES as $fileKey => $file) {
                 $pathParts = pathinfo($file['name']);
                 $args = [
@@ -295,7 +294,7 @@ class ManagerAPI extends API{
             if(isset($_GET['compile'])) $bucket = COMPILE_BUCKET; 
             else $bucket = BOT_BUCKET; 
 
-            echo $this->loadAwsSdk()->createS3()->getObject([
+            echo $this->storage()->getObject([
                 'Bucket' => $bucket,
                 'Key'    => "$userID" 
             ])['Body'];
@@ -306,7 +305,7 @@ class ManagerAPI extends API{
             $key = array_keys($_FILES)[0];
             $name = basename($_FILES[$key]['name']);
 
-            $this->loadAwsSdk()->createS3()->putObject([
+            $this->storage()->putObject([
                 'Key'    => "{$userID}",
                 'Body'   => file_get_contents($_FILES[$key]['tmp_name']),
                 'Bucket' => BOT_BUCKET
@@ -322,7 +321,7 @@ class ManagerAPI extends API{
     protected function botHash() {
         if(isset($_GET['userID'])) {
             $userID = $_GET['userID'];
-            $s3Client = $this->loadAwsSdk()->createS3();            
+            $s3Client = $this->storage();            
             if(isset($_GET['compile']) && $s3Client->doesObjectExist(COMPILE_BUCKET, "$userID")) {
                 return array("hash" => md5($s3Client->getObject(['Bucket' => COMPILE_BUCKET, 'Key'    => "$userID"])['Body']));
             } else if(!isset($_GET['compile']) && $s3Client->doesObjectExist(BOT_BUCKET, "$userID")) {

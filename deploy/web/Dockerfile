@@ -25,6 +25,7 @@ RUN composer install --no-dev --no-interaction --prefer-dist \
  && ./archiveStarterPackages.sh \
  && ./archiveEnvironment.sh \
  && rm -rf /var/www/environment /var/www/airesources \
- && chown -R www-data:www-data /var/www/html
+ && mkdir -p /var/www/storage \
+ && chown -R www-data:www-data /var/www/html /var/www/storage
 
 # halite.ini is mounted at /var/www/halite.ini (one level above the docroot).

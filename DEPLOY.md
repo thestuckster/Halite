@@ -85,7 +85,9 @@ Invite codes are letters and digits only.
 | --- | --- |
 | Secrets and settings | `.env` and `halite.ini` in the repo folder (both git-ignored) |
 | Worker scratch space | `/srv/halite/worker` (change with `HALITE_ROOT=... ./deploy/setup.sh`) |
-| Database, uploaded bots, replays, certificates | Docker volumes `halite_db_data`, `halite_storage_data`, `halite_caddy_data` |
+| Database | Docker volume `halite_db_data` |
+| Uploaded bots, replays, error logs | Docker volume `halite_bot_storage` |
+| HTTPS certificates | Docker volume `halite_caddy_data` |
 
 `setup.sh` refuses to run if `.env` or `halite.ini` already exist, so it can't
 overwrite your secrets by accident.
@@ -93,8 +95,8 @@ overwrite your secrets by accident.
 **Check it came up**
 
 ```sh
-docker compose ps                # caddy, web, db, storage and worker should be "running";
-                                 # storage-init and sandbox exit once they finish, which is expected
+docker compose ps                # caddy, web, db and worker should be "running";
+                                 # sandbox exits once its image is built, which is expected
 docker compose logs -f worker    # should print "No task available ... Sleeping..." every few seconds
 ```
 
@@ -175,8 +177,8 @@ docker compose down -v       # stops everything and DELETES all data (accounts, 
 # Database (accounts, ratings, game history)
 docker compose exec -T db sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" Halite' > halite-$(date +%F).sql
 
-# Uploaded bots and replays (MinIO data volume)
-docker run --rm -v halite_storage_data:/data -v "$PWD":/out alpine \
+# Uploaded bots, replays and error logs
+docker run --rm -v halite_bot_storage:/data -v "$PWD":/out alpine \
     tar czf /out/halite-storage-$(date +%F).tgz -C /data .
 ```
 
@@ -188,15 +190,15 @@ Restoring the database:
 docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" Halite' < halite-YYYY-MM-DD.sql
 ```
 
-**Storage browser (MinIO console)**
+**Browsing stored files**
 
-The console only listens on the server itself. Tunnel to it:
+Files are kept as `<bucket>/<key>` inside the `halite_bot_storage` volume. For example,
+`halitebotbucket/1000` is user 1000's compiled bot, and `halitereplaybucket/` holds
+the gzipped replays.
 
 ```sh
-ssh -L 9001:localhost:9001 you@your-server
+docker compose exec web ls /var/www/storage/halitereplaybucket | head
 ```
-
-Then open <http://localhost:9001> and log in with `S3_ACCESS_KEY` / `S3_SECRET_KEY` from `.env`.
 
 **Database shell**
 ```sh
@@ -206,9 +208,12 @@ docker compose exec db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" Halite'
 **Disk usage**
 
 Replays accumulate over time. The site keeps at most 600,000 game rows in the
-database, but replay files in MinIO aren't deleted. Check with `docker system df -v`,
-and prune old replays from the `halitereplaybucket` bucket in the MinIO console if
-needed.
+database, but replay files aren't deleted. Check with `docker system df -v`. To
+delete replays older than 90 days:
+
+```sh
+docker compose exec web find /var/www/storage/halitereplaybucket -name '*.hlt' -mtime +90 -delete
+```
 
 ## Configuration reference
 
@@ -219,7 +224,6 @@ needed.
 | `SITE_ADDRESS` | What Caddy serves: your domain (automatic HTTPS) or `:80` (plain HTTP) |
 | `HALITE_ROOT` | Host folder for the worker's scratch space (`/srv/halite` by default) |
 | `DB_PASSWORD`, `DB_ROOT_PASSWORD` | MariaDB passwords |
-| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | MinIO credentials (must match `[aws]` in `halite.ini`) |
 | `WORKER_API_KEY` | Worker credential, an integer up to 16777215 (must match `[hce] apiKey`) |
 | `HALITE_COMPILE_NETWORK` | `none` (default) or `bridge` to allow internet during compilation |
 
@@ -240,7 +244,7 @@ Changes to `.env` take effect after `docker compose up -d`.
 | `[site]` | `url` | Public URL; used for redirects |
 | `[auth]` | `inviteCode` | Needed to create an account |
 | `[database]` | `hostname`, `username`, `password`, `name` | Don't change unless you move the DB. `name` must stay `Halite`. |
-| `[aws]` | `endpoint`, `accesskey`, `secretaccesskey` | Storage. Leave as generated for MinIO. To use real S3, set `endpoint = ""` and use AWS keys. |
+| `[storage]` | `path` | Where bot zips, replays and error logs are kept inside the web container. Leave as `/var/www/storage`, the mounted volume. |
 | `[email]` | `smtpHost`, `smtpPort`, `smtpEncryption`, `username`, `password`, `email` | Optional email notifications. Leave `smtpHost` empty to keep them on-site only. |
 | `[hce]` | `apiKey`, `managerURL`, `secretFolder` | Worker settings. Keep these values unquoted (Python reads them too). |
 | `[compState]` | `closeSubmissions`, `noGameTasks` | Pause switches (see above) |
@@ -252,11 +256,11 @@ so after editing `[hce]` run `docker compose restart worker`.
 
 ```
  browser ──HTTPS──▶ caddy ──▶ web (PHP 5.6 + Apache) ──▶ db (MariaDB 10.11)
-                                   │      ▲
-                                   ▼      │ /api/manager (internal only)
-                              storage     │
-                              (MinIO) ◀── worker ──docker.sock──▶ sandbox containers
-                                                                  (one per bot, per compile/game)
+                               │        ▲
+                    bot_storage│        │ /api/manager (internal only)
+                        volume ▼        │
+                                      worker ──docker.sock──▶ sandbox containers
+                                                              (one per bot, per compile/game)
 ```
 
 - **caddy**: TLS termination and reverse proxy. It blocks `/api/manager/*` from the
@@ -266,8 +270,10 @@ so after editing `[hce]` run `docker compose restart worker`.
 - **db**: MariaDB, run in non-strict SQL mode because the 2016 code depends on it.
   Initialized from `website/sql/schema.sql`, `deploy/mysql/02-worker.sh` (registers the
   worker) and `deploy/mysql/03-auth.sql` (accounts table).
-- **storage**: MinIO standing in for the four S3 buckets the site expects;
-  `storage-init` creates them.
+- **bot_storage** (volume): the original site kept bots and replays in four S3
+  buckets. Here the web container stores them as files instead, through a small class
+  (`website/api/LocalObjectStore.php`) with the same methods the old code calls. The
+  worker never touches it directly: it downloads and uploads through the manager API.
 - **worker**: polls the site for compile and game tasks. It doesn't run player code
   itself. For each bot it starts a container from the `halite-sandbox` image on the
   host's Docker daemon.
@@ -345,9 +351,9 @@ DNS must point at the server and ports 80 and 443 must be reachable. See
 `docker compose logs caddy`.
 
 **The web image fails to build at `composer install`.**
-Composer resolves packages compatible with PHP 5.6. If a dependency release broke
-that, pin older versions in `website/composer.json` (for example
-`"aws/aws-sdk-php": "3.20.*"`) and rebuild.
+The only Composer package left is SwiftMailer 5, which supports PHP 5.6. If a release
+ever breaks that, pin it in `website/composer.json` (for example
+`"swiftmailer/swiftmailer": "5.4.12"`) and rebuild.
 
 ## Not yet tested end to end
 
@@ -363,6 +369,8 @@ logs closely:
 Tested so far:
 - Compiling all four starter kits, and showing TypeScript and Go compile errors.
 - A full four-language match through `runGame.sh` and the worker's result parsing.
+- Bot upload → worker download → hash check → compiled re-upload, and replay serving,
+  against local storage.
 - Sign-up, sign-in, password change, sign-out and password reset against a real MariaDB.
 - Loading the schema and the accounts table.
 - Rendering of the new pages.
@@ -375,13 +383,15 @@ Tested so far:
   - cleanup only removes this worker's own containers (upstream removed every
     container on the host);
   - compile errors now reach players (upstream silently swallowed many of them).
-- **Storage**: S3 → MinIO through a configurable endpoint. Replays are served through
-  `api/web/replay` instead of a public bucket.
+- **Storage**: S3 replaced by files on a local Docker volume (`LocalObjectStore.php`),
+  so the AWS SDK and an extra storage service aren't needed. (MinIO was the first
+  plan, but MinIO, Inc. withdrew its public Docker images in September 2026.) Replays
+  are served through `api/web/replay` instead of a public bucket.
 - **Accounts**: GitHub OAuth replaced by invite-code sign-up and username/password
   accounts (`login.php`, `account.php`, `UserAuth`). Avatars are generated initials.
 - **Configuration**: the site URL, invite code and SMTP come from `halite.ini` instead
   of being hard-coded.
-- **Removed**: EC2 autoscaling, the Discourse forum hooks, and the original site's
+- **Removed**: the AWS SDK, EC2 autoscaling, the Discourse forum hooks, and the original site's
   Google Analytics tag.
 - **Deployment**: Docker Compose stack, `deploy/setup.sh` and
   `deploy/reset-password.sh`.

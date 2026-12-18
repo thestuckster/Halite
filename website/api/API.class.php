@@ -1,8 +1,7 @@
 <?php
 
-use Aws\Sdk;
-
 require __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/LocalObjectStore.php';
 
 define("INI_PATH", dirname(__FILE__)."/../../halite.ini");
 $HALITE_INI = parse_ini_file(INI_PATH, true);
@@ -81,23 +80,11 @@ abstract class API{
         if(!property_exists($this, "config")) $this->config = parse_ini_file(INI_PATH, true);
     }
 
-    protected function loadAwsSdk() {
+    // Bot zips, replays and error logs live on local disk ([storage] path in halite.ini).
+    protected function storage() {
         $this->loadConfig();
-        $aws = $this->config["aws"];
-        $options = [
-            'region'      => isset($aws["region"]) ? $aws["region"] : 'us-east-1',
-            'version'     => 'latest',
-            'credentials' => [
-                'key'    => $aws["accesskey"],
-                'secret' => $aws["secretaccesskey"]
-            ]
-        ];
-        // S3-compatible storage such as MinIO: custom endpoint, path-style URLs.
-        if(!empty($aws["endpoint"])) {
-            $options['endpoint'] = $aws["endpoint"];
-            $options['use_path_style_endpoint'] = true;
-        }
-        return new Aws\Sdk($options);
+        $path = isset($this->config['storage']['path']) ? $this->config['storage']['path'] : '/var/www/storage';
+        return new LocalObjectStore($path);
     }
 
     protected function sendNotification($recipientUser, $subject, $message, $mood, $doSendNotif=true, $alwaysSendEmail=false) {

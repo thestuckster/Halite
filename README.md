@@ -13,7 +13,7 @@ Bots can be written in **TypeScript, JavaScript, Go, or Python**.
 **Full instructions: [DEPLOY.md](DEPLOY.md)** (setup, operations, backups, configuration, troubleshooting).
 
 What runs: Caddy (HTTPS) → the original PHP site (on `php:5.6-apache`) → MariaDB,
-MinIO in place of S3, and one worker that compiles bots and plays games, each bot in
+a local volume in place of S3, and one worker that compiles bots and plays games, each bot in
 its own locked-down container (no network, read-only filesystem, unprivileged user,
 memory/CPU/process limits).
 
@@ -46,8 +46,7 @@ Useful knobs:
 | Email notifications | `[email] smtpHost` etc. in `halite.ini` | off (on-site notifications only) |
 | Pause submissions or games | `[compState] closeSubmissions` / `noGameTasks` | `0` |
 
-Logs: `docker compose logs -f worker web`. MinIO console: `ssh -L 9001:localhost:9001 YOUR_SERVER`,
-then <http://localhost:9001> with `S3_ACCESS_KEY` / `S3_SECRET_KEY` from `.env`.
+Logs: `docker compose logs -f worker web`.
 
 **Security note:** the worker container mounts the host's Docker socket so it can start
 sandboxes, which makes it root-equivalent on the host. Player code never runs in it,
@@ -59,8 +58,8 @@ only in the sandbox containers. Don't run anything else you care about on the sa
   (`worker/compiler.py`, `worker/sandbox.Dockerfile`, `airesources/`).
 - Compilation and games run with hardened `docker run` flags (`worker/sandbox.py`);
   cleanup only removes this worker's own containers instead of every container on the host.
-- S3 → MinIO via a configurable endpoint; replays are served through `api/web/replay`
-  instead of a public bucket.
+- S3 replaced by files on a local Docker volume; replays are served through
+  `api/web/replay` instead of a public bucket.
 - GitHub OAuth replaced by invite-code sign-up and username/password accounts
   (`login.php`, `account.php`, `UserAuth` table); avatars are generated initials.
 - Site URL and SMTP are read from `halite.ini` instead of being hardcoded; EC2

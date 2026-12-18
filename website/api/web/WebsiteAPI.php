@@ -12,8 +12,6 @@ date_default_timezone_set('America/New_York');
 include dirname(__FILE__).'/../API.class.php';
 
 define("ORGANIZATION_WHITELIST_PATH", dirname(__FILE__)."/../../organizationWhitelist.txt");
-define("USER_TO_SERVER_RATIO", 100);
-define("WORKER_LIMIT", 50);
 
 class WebsiteAPI extends API{
     private $rawPost = array();
@@ -427,7 +425,7 @@ class WebsiteAPI extends API{
                 return "Sorry, your file is too large.";
             }
 
-            $this->loadAwsSdk()->createS3()->putObject([
+            $this->storage()->putObject([
                 'Key'    => "{$user['userID']}",
                 'Body'   => file_get_contents($_FILES['botFile']['tmp_name']),
                 'Bucket' => COMPILE_BUCKET
@@ -436,12 +434,6 @@ class WebsiteAPI extends API{
 
             if(intval($this->config['test']['isTest']) == 0) $this->sendNotification($user, "Bot Received", "<p>We have received and processed the zip file of your bot's source code. In a few minutes, our servers will compile your bot, and you will receive another email notification, even if your bot has compilation errors.</p>", 0);
 
-            // AWS auto scaling
-            $numActiveUsers = $this->numRows("SELECT COUNT(*) FROM User WHERE isRunning=1"); 
-            $numWorkers = $this->numRows("SELECT COUNT(*) FROM Worker");
-            if(!empty($this->config['aws']['autoscaleWorkers']) && $numWorkers > 0 && $numWorkers < WORKER_LIMIT && $numActiveUsers / $numWorkers > USER_TO_SERVER_RATIO) {
-                echo shell_exec("python3 openNewWorker.py > /dev/null 2>/dev/null &");
-            }
 
             return "Success";
         }
@@ -576,7 +568,7 @@ class WebsiteAPI extends API{
     protected function errorLog() {
         // Return the requested error log only if it belongs to the signed in user.
         if(isset($_GET['errorLogName']) && isset($_SESSION['userID']) && count($this->select("SELECT * FROM GameUser WHERE errorLogName='".$this->mysqli->real_escape_string($_GET['errorLogName'])."' and userID={$_SESSION['userID']}"))) {
-            $result = $this->loadAwsSdk()->createS3()->getObject([
+            $result = $this->storage()->getObject([
                 'Bucket' => ERROR_LOG_BUCKET,
                 'Key'    => $_GET['errorLogName']
             ]);
@@ -596,12 +588,12 @@ class WebsiteAPI extends API{
     /* Replay Endpoint
      *
      * Serves a gzipped replay file from storage. The original site linked the
-     * visualizer straight to a public bucket; this keeps storage private.
+     * visualizer straight to a public bucket.
      */
     protected function replay() {
         if(isset($_GET['name']) && preg_match('/^[A-Za-z0-9_.-]+\.hlt$/', $_GET['name'])) {
             try {
-                $result = $this->loadAwsSdk()->createS3()->getObject([
+                $result = $this->storage()->getObject([
                     'Bucket' => REPLAY_BUCKET,
                     'Key'    => $_GET['name']
                 ]);

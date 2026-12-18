@@ -20,8 +20,6 @@ fi
 rand() { openssl rand -hex "$1"; }
 DB_PASSWORD=$(rand 16)
 DB_ROOT_PASSWORD=$(rand 16)
-S3_ACCESS_KEY=halite$(rand 4)
-S3_SECRET_KEY=$(rand 20)
 SECRET_FOLDER=$(rand 8)
 INVITE_CODE="${INVITE_CODE:-$(rand 5)}"
 case "$INVITE_CODE" in *[!A-Za-z0-9]*) echo "INVITE_CODE: letters and digits only" >&2; exit 1;; esac
@@ -40,8 +38,6 @@ SITE_ADDRESS=$SITE_ADDRESS
 HALITE_ROOT=$HALITE_ROOT
 DB_PASSWORD=$DB_PASSWORD
 DB_ROOT_PASSWORD=$DB_ROOT_PASSWORD
-S3_ACCESS_KEY=$S3_ACCESS_KEY
-S3_SECRET_KEY=$S3_SECRET_KEY
 WORKER_API_KEY=$WORKER_API_KEY
 # "bridge" lets install.sh / go modules download dependencies at compile time.
 HALITE_COMPILE_NETWORK=none
@@ -49,8 +45,6 @@ EOF
 
 sed -e "s#__SITE_URL__#$SITE_URL#" \
     -e "s#__DB_PASSWORD__#$DB_PASSWORD#" \
-    -e "s#__S3_ACCESS_KEY__#$S3_ACCESS_KEY#" \
-    -e "s#__S3_SECRET_KEY__#$S3_SECRET_KEY#" \
     -e "s#__INVITE_CODE__#$INVITE_CODE#" \
     -e "s#__WORKER_API_KEY__#$WORKER_API_KEY#" \
     -e "s#__SECRET_FOLDER__#$SECRET_FOLDER#" \
