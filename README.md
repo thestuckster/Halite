@@ -10,6 +10,8 @@ Halite is a programming competition. Contestants write bots to play an original 
 This fork runs a small Halite competition on a single server with Docker Compose.
 Bots can be written in **TypeScript, JavaScript, Go, or Python**.
 
+**Full instructions: [DEPLOY.md](DEPLOY.md)** (setup, operations, backups, configuration, troubleshooting).
+
 What runs: Caddy (HTTPS) → the original PHP site (on `php:5.6-apache`) → MariaDB,
 MinIO in place of S3, and one worker that compiles bots and plays games, each bot in
 its own locked-down container (no network, read-only filesystem, unprivileged user,

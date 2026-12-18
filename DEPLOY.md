@@ -1,0 +1,387 @@
+# Deploying Halite on a VPS
+
+How to run this fork of Halite on a single server for a small group of friends.
+Everything here applies to the `vps-lite` branch of
+[thestuckster/Halite](https://github.com/thestuckster/Halite/tree/vps-lite).
+
+- [What you get](#what-you-get)
+- [Before you start](#before-you-start)
+- [First deploy](#first-deploy)
+- [Inviting players](#inviting-players)
+- [Day-to-day operations](#day-to-day-operations)
+- [Configuration reference](#configuration-reference)
+- [How it fits together](#how-it-fits-together)
+- [Security notes](#security-notes)
+- [Troubleshooting](#troubleshooting)
+- [Not yet tested end to end](#not-yet-tested-end-to-end)
+- [What changed from upstream](#what-changed-from-upstream)
+
+---
+
+## What you get
+
+- The original 2016 Halite website: leaderboard, replays, profiles and bot uploads.
+- Bots in **TypeScript, JavaScript, Go, or Python**, with starter packages for each on
+  the Downloads page.
+- Username/password accounts. Signing up needs an invite code that you hand out.
+- One worker that compiles uploaded bots and runs matches continuously. Every bot
+  runs in its own locked-down container.
+- HTTPS through Caddy, with certificates handled automatically.
+
+## Before you start
+
+**Server**
+- An x86-64 Linux VPS (Ubuntu 22.04/24.04 or Debian 12 are fine).
+- 4 vCPU and 8 GB RAM is plenty for a few dozen players; 2 vCPU / 4 GB works for a
+  handful. Games are CPU-bound, so CPU is what sets how fast matches come in.
+- 20 GB of disk or more. The images take a few GB, and replays add up over time.
+- Use a server dedicated to this. See [Security notes](#security-notes).
+
+**Software**
+- Docker Engine with the Compose plugin. On a fresh Ubuntu/Debian box:
+  ```sh
+  curl -fsSL https://get.docker.com | sh
+  ```
+- `git` and `openssl` (usually already installed).
+
+**Network**
+- Ports **80** and **443** open to the internet. Caddy needs both to get and renew
+  certificates.
+- Optional: a domain (or subdomain) with an A record pointing at the server. Without
+  one you can run on plain HTTP by IP address.
+
+## First deploy
+
+```sh
+git clone -b vps-lite https://github.com/thestuckster/Halite.git
+cd Halite
+
+# Writes .env and halite.ini with random passwords, and prints the invite code.
+SITE_URL=https://halite.example.com ./deploy/setup.sh
+
+docker compose up -d --build
+```
+
+The first build takes a while (roughly 5–15 minutes, depending on the server). It
+builds the website image, the worker image and the bot sandbox image.
+
+**Without a domain**, use the server's IP over plain HTTP:
+
+```sh
+SITE_URL=http://203.0.113.10 ./deploy/setup.sh
+```
+
+**To choose the invite code yourself** instead of getting a random one:
+
+```sh
+SITE_URL=https://halite.example.com INVITE_CODE=pizzafriday ./deploy/setup.sh
+```
+
+Invite codes are letters and digits only.
+
+**Where things go on the host**
+
+| What | Where |
+| --- | --- |
+| Secrets and settings | `.env` and `halite.ini` in the repo folder (both git-ignored) |
+| Worker scratch space | `/srv/halite/worker` (change with `HALITE_ROOT=... ./deploy/setup.sh`) |
+| Database, uploaded bots, replays, certificates | Docker volumes `halite_db_data`, `halite_storage_data`, `halite_caddy_data` |
+
+`setup.sh` refuses to run if `.env` or `halite.ini` already exist, so it can't
+overwrite your secrets by accident.
+
+**Check it came up**
+
+```sh
+docker compose ps                # caddy, web, db, storage and worker should be "running";
+                                 # storage-init and sandbox exit once they finish, which is expected
+docker compose logs -f worker    # should print "No task available ... Sleeping..." every few seconds
+```
+
+Then open the site, create an account with the invite code, and upload a starter
+package as a test (see below).
+
+## Inviting players
+
+Send your friends:
+1. The site URL.
+2. The invite code.
+3. These steps:
+   - Click **Sign in**, then fill in **Create an account**.
+   - Download a starter package from **Downloads**.
+   - Zip up the bot and click **Submit** in the navbar. The main file must be named
+     `MyBot.ts`, `MyBot.js`, `MyBot.go` or `MyBot.py`.
+   - Compile errors show up as a notification on the site.
+
+Matches start once **at least two bots** have compiled. Ratings use TrueSkill, as on
+the original site.
+
+**Bot rules players should know**
+
+| | |
+| --- | --- |
+| Languages | Node.js 22 + TypeScript 5 (ES2020, CommonJS), Go 1.23, Python 3.11 with numpy and scipy |
+| TypeScript | Compiled with `tsc` to `MyBot.js`. If a zip has both `MyBot.ts` and `MyBot.js`, the `.ts` is used. A `tsconfig.json` in the zip is ignored. |
+| Go | Built with `go build`. Uses the bot's `go.mod` if present, otherwise the starter kit's GOPATH layout. |
+| Dependencies | No internet during compilation by default, so dependencies go in the zip (`node_modules/`, Go `vendor/`, or `pip install --target .`). |
+| Per bot, per game | 350 MB RAM, 1 CPU, 64 processes, no network |
+| Time limits | 30 s to initialize, 1.5 s per turn |
+| Zip size | 20 MB max |
+| stdout | Reserved for talking to the game. Debug output goes to a log file or stderr. |
+
+**Accounts**
+- Players change their own password on the **Account** page (navbar, when signed in).
+- Forgotten password: run this on the server and send them the result:
+  ```sh
+  ./deploy/reset-password.sh THEIR_USERNAME
+  ```
+- To stop new sign-ups, change or blank out `inviteCode` in `halite.ini`. Existing
+  accounts keep working, and no restart is needed.
+
+## Day-to-day operations
+
+**Logs**
+```sh
+docker compose logs -f worker     # compiles and games
+docker compose logs -f web        # PHP / Apache errors
+docker compose logs -f caddy      # HTTPS, certificates
+```
+
+**Pausing**
+
+Set these in `halite.ini` (no restart needed):
+
+```ini
+[compState]
+closeSubmissions = 1   ; reject new uploads
+noGameTasks = 1        ; stop scheduling new games
+```
+
+**Updating to the latest code**
+```sh
+git pull
+docker compose up -d --build
+```
+
+**Restarting / stopping**
+```sh
+docker compose restart worker
+docker compose down          # stops everything, keeps data
+docker compose down -v       # stops everything and DELETES all data (accounts, bots, replays)
+```
+
+**Backups**
+```sh
+# Database (accounts, ratings, game history)
+docker compose exec -T db sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" Halite' > halite-$(date +%F).sql
+
+# Uploaded bots and replays (MinIO data volume)
+docker run --rm -v halite_storage_data:/data -v "$PWD":/out alpine \
+    tar czf /out/halite-storage-$(date +%F).tgz -C /data .
+```
+
+Also keep a copy of `.env` and `halite.ini`, since they hold the passwords for both.
+
+Restoring the database:
+
+```sh
+docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" Halite' < halite-YYYY-MM-DD.sql
+```
+
+**Storage browser (MinIO console)**
+
+The console only listens on the server itself. Tunnel to it:
+
+```sh
+ssh -L 9001:localhost:9001 you@your-server
+```
+
+Then open <http://localhost:9001> and log in with `S3_ACCESS_KEY` / `S3_SECRET_KEY` from `.env`.
+
+**Database shell**
+```sh
+docker compose exec db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" Halite'
+```
+
+**Disk usage**
+
+Replays accumulate over time. The site keeps at most 600,000 game rows in the
+database, but replay files in MinIO aren't deleted. Check with `docker system df -v`,
+and prune old replays from the `halitereplaybucket` bucket in the MinIO console if
+needed.
+
+## Configuration reference
+
+### `.env` (read by Docker Compose)
+
+| Variable | Meaning |
+| --- | --- |
+| `SITE_ADDRESS` | What Caddy serves: your domain (automatic HTTPS) or `:80` (plain HTTP) |
+| `HALITE_ROOT` | Host folder for the worker's scratch space (`/srv/halite` by default) |
+| `DB_PASSWORD`, `DB_ROOT_PASSWORD` | MariaDB passwords |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | MinIO credentials (must match `[aws]` in `halite.ini`) |
+| `WORKER_API_KEY` | Worker credential, an integer up to 16777215 (must match `[hce] apiKey`) |
+| `HALITE_COMPILE_NETWORK` | `none` (default) or `bridge` to allow internet during compilation |
+
+Changes to `.env` take effect after `docker compose up -d`.
+
+**Optional worker limits.** Add these under `worker: environment:` in
+`docker-compose.yml`:
+
+| Variable | Default |
+| --- | --- |
+| `HALITE_GAME_MEMORY` / `HALITE_GAME_CPUS` / `HALITE_GAME_PIDS` | `350m` / `1` / `64` |
+| `HALITE_COMPILE_MEMORY` / `HALITE_COMPILE_CPUS` / `HALITE_COMPILE_PIDS` | `1g` / `1` / `256` |
+
+### `halite.ini` (read by the website and the worker)
+
+| Section | Key | Meaning |
+| --- | --- | --- |
+| `[site]` | `url` | Public URL; used for redirects |
+| `[auth]` | `inviteCode` | Needed to create an account |
+| `[database]` | `hostname`, `username`, `password`, `name` | Don't change unless you move the DB. `name` must stay `Halite`. |
+| `[aws]` | `endpoint`, `accesskey`, `secretaccesskey` | Storage. Leave as generated for MinIO. To use real S3, set `endpoint = ""` and use AWS keys. |
+| `[email]` | `smtpHost`, `smtpPort`, `smtpEncryption`, `username`, `password`, `email` | Optional email notifications. Leave `smtpHost` empty to keep them on-site only. |
+| `[hce]` | `apiKey`, `managerURL`, `secretFolder` | Worker settings. Keep these values unquoted (Python reads them too). |
+| `[compState]` | `closeSubmissions`, `noGameTasks` | Pause switches (see above) |
+
+The website re-reads `halite.ini` on every request. The worker reads it at startup,
+so after editing `[hce]` run `docker compose restart worker`.
+
+## How it fits together
+
+```
+ browser ──HTTPS──▶ caddy ──▶ web (PHP 5.6 + Apache) ──▶ db (MariaDB 10.11)
+                                   │      ▲
+                                   ▼      │ /api/manager (internal only)
+                              storage     │
+                              (MinIO) ◀── worker ──docker.sock──▶ sandbox containers
+                                                                  (one per bot, per compile/game)
+```
+
+- **caddy**: TLS termination and reverse proxy. It blocks `/api/manager/*` from the
+  internet, since that API is only for the worker.
+- **web**: the original PHP site, unmodified where possible, on the official
+  `php:5.6-apache` image. Also runs the TrueSkill rating scripts.
+- **db**: MariaDB, run in non-strict SQL mode because the 2016 code depends on it.
+  Initialized from `website/sql/schema.sql`, `deploy/mysql/02-worker.sh` (registers the
+  worker) and `deploy/mysql/03-auth.sql` (accounts table).
+- **storage**: MinIO standing in for the four S3 buckets the site expects;
+  `storage-init` creates them.
+- **worker**: polls the site for compile and game tasks. It doesn't run player code
+  itself. For each bot it starts a container from the `halite-sandbox` image on the
+  host's Docker daemon.
+- **sandbox**: a build-only service that makes sure the `halite-sandbox:latest` image
+  exists, then exits.
+
+The site only accepts the worker if its API key and its IP (fixed at `172.30.0.50` on
+the Compose network) match a row in the `Worker` table.
+
+## Security notes
+
+This setup is reasonable for a group of friends. It is not hardened for strangers.
+
+- **The worker container is effectively root on the host.** It mounts
+  `/var/run/docker.sock` so it can start sandboxes. Player code never runs in it, but
+  don't put anything else you care about on this server.
+- **Bot sandboxes** run as the unprivileged `nobody` user with:
+  - a read-only root filesystem (only the bot's folder and a 512 MB `/tmp` are writable);
+  - all Linux capabilities dropped and `no-new-privileges`;
+  - no network (unless you set `HALITE_COMPILE_NETWORK=bridge`, which affects
+    compilation only);
+  - memory, CPU and process-count limits.
+
+  There's no disk quota on the bot's own folder, so a malicious bot could fill the disk.
+- **Accounts:** passwords are hashed with bcrypt (`password_hash`). Hashes are kept in a
+  separate `UserAuth` table, so they never appear in the user data the site sends to
+  browsers. A failed login or a wrong invite code costs one second, which slows
+  guessing. Session cookies are HttpOnly.
+- **The 2016 PHP code** builds SQL by string concatenation in many places and runs on an
+  end-of-life PHP version. Only share the invite code with people you trust.
+- **Keep the host patched**, and consider a firewall that only allows 22, 80 and 443:
+  ```sh
+  ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw enable
+  ```
+
+## Troubleshooting
+
+**The worker log repeats `Error on get task` or gets `null`/HTML back.**
+The site isn't accepting the worker. Check that `WORKER_API_KEY` in `.env` equals
+`apiKey` under `[hce]` in `halite.ini`, and that the `Worker` table has that key with IP
+`172.30.0.50`:
+
+```sh
+docker compose exec db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" Halite -e "SELECT * FROM Worker"'
+```
+
+**The site says "There seems to be a problem with our database".**
+Check `docker compose logs db`, and that `[database] name` in `halite.ini` is `Halite`
+(capital H).
+
+**Database changes don't seem to apply, or the init scripts didn't run.**
+MariaDB only runs the scripts in `/docker-entrypoint-initdb.d` on an empty data volume.
+To apply the accounts table to an existing database:
+
+```sh
+docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" Halite' < deploy/mysql/03-auth.sql
+```
+
+If the database was created by the first version of this branch (before the
+`halite` → `Halite` name fix), the simplest fix is to start fresh:
+`docker compose down -v && docker compose up -d --build`. This deletes all data.
+
+**Uploads fail or bots never compile.**
+`docker compose logs worker` shows the compile output. Common causes:
+- The main file isn't named `MyBot.*`.
+- The bot needs a package that isn't in the zip (compilation is offline by default).
+- The sandbox image is missing: run `docker compose build sandbox`.
+
+**Bots time out in every game.**
+Each bot gets 30 s to start and 1.5 s per turn, and container startup counts against
+that. On a very small or overloaded VPS, check `docker stats` while a game runs.
+
+**The certificate isn't issued.**
+DNS must point at the server and ports 80 and 443 must be reachable. See
+`docker compose logs caddy`.
+
+**The web image fails to build at `composer install`.**
+Composer resolves packages compatible with PHP 5.6. If a dependency release broke
+that, pin older versions in `website/composer.json` (for example
+`"aws/aws-sdk-php": "3.20.*"`) and rebuild.
+
+## Not yet tested end to end
+
+These parts were checked piece by piece but haven't yet been run on a real server.
+The first `docker compose up -d --build` is the real test, so watch the build and
+logs closely:
+
+- Building the three images. Docker wasn't available in the environment where this
+  branch was developed.
+- `composer install` on PHP 5.6 (Packagist was unreachable during development).
+- The full browser flow through Caddy: sign up → upload → compile → game → replay.
+
+Tested so far:
+- Compiling all four starter kits, and showing TypeScript and Go compile errors.
+- A full four-language match through `runGame.sh` and the worker's result parsing.
+- Sign-up, sign-in, password change, sign-out and password reset against a real MariaDB.
+- Loading the schema and the accounts table.
+- Rendering of the new pages.
+
+## What changed from upstream
+
+- **Languages** trimmed to TypeScript (new starter kit), JavaScript, Go and Python
+  (`worker/compiler.py`, `worker/sandbox.Dockerfile`, `airesources/`).
+- **Sandboxing** hardened (`worker/sandbox.py`, `worker/runGame.sh`):
+  - cleanup only removes this worker's own containers (upstream removed every
+    container on the host);
+  - compile errors now reach players (upstream silently swallowed many of them).
+- **Storage**: S3 → MinIO through a configurable endpoint. Replays are served through
+  `api/web/replay` instead of a public bucket.
+- **Accounts**: GitHub OAuth replaced by invite-code sign-up and username/password
+  accounts (`login.php`, `account.php`, `UserAuth`). Avatars are generated initials.
+- **Configuration**: the site URL, invite code and SMTP come from `halite.ini` instead
+  of being hard-coded.
+- **Removed**: EC2 autoscaling, the Discourse forum hooks, and the original site's
+  Google Analytics tag.
+- **Deployment**: Docker Compose stack, `deploy/setup.sh` and
+  `deploy/reset-password.sh`.
