@@ -266,7 +266,10 @@ so after editing `[hce]` run `docker compose restart worker`.
 - **caddy**: TLS termination and reverse proxy. It blocks `/api/manager/*` from the
   internet, since that API is only for the worker.
 - **web**: the original PHP site, unmodified where possible, on the official
-  `php:5.6-apache` image. Also runs the TrueSkill rating scripts.
+  `php:5.6-apache` image. Also runs the TrueSkill rating scripts, using a standalone
+  Python 3.12 copied in at build time. The image is Debian 9, so the PHP packages, the
+  download zips and Python are all built in separate stages on current images
+  (`deploy/web/Dockerfile`).
 - **db**: MariaDB, run in non-strict SQL mode because the 2016 code depends on it.
   Initialized from `website/sql/schema.sql`, `deploy/mysql/02-worker.sh` (registers the
   worker) and `deploy/mysql/03-auth.sql` (accounts table).
@@ -349,6 +352,11 @@ that. On a very small or overloaded VPS, check `docker stats` while a game runs.
 **The certificate isn't issued.**
 DNS must point at the server and ports 80 and 443 must be reachable. See
 `docker compose logs caddy`.
+
+**The web image fails with `exit code: 100` on an `apt-get` step.**
+That came from an earlier version of this branch, which ran apt on the Debian 9 base of
+`php:5.6-apache`; Debian 9's package archive no longer works reliably. Pull the latest
+`vps-lite`: the web image no longer runs apt on that base at all.
 
 **The web image fails to build at `composer install`.**
 The only Composer package left is SwiftMailer 5, which supports PHP 5.6. If a release

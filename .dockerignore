@@ -1,0 +1,9 @@
+# Keep secrets and local build output out of every image.
+.git
+.env
+halite.ini
+website/vendor
+website/downloads
+environment/halite
+**/*.o
+**/node_modules
