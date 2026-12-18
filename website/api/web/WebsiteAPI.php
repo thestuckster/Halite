@@ -1,7 +1,7 @@
 <?php
 
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
+ini_set('display_errors', 0);  // errors go to the log (docker compose logs web), not into responses
+ini_set('display_startup_errors', 0);
 ini_set('session.gc_maxlifetime', 7*24*3600);
 
 header('Access-Control-Allow-Origin: *');

@@ -9,7 +9,7 @@ ini_set('upload_max_filesize', '50M');
 ini_set('post_max_size', '50M');
 ini_set('max_input_time', 90);
 ini_set('max_execution_time', 90);
-ini_set('display_errors', 1);
+ini_set('display_errors', 0);  // errors go to the log (docker compose logs web), not into responses
 error_reporting(E_ALL ^ E_NOTICE);
 
 class ManagerAPI extends API{
