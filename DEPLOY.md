@@ -345,6 +345,17 @@ If the database was created by the first version of this branch (before the
 `halite` → `Halite` name fix), the simplest fix is to start fresh:
 `docker compose down -v && docker compose up -d --build`. This deletes all data.
 
+**A bot is stuck on "compiling" and never gets a success or failure notification.**
+The worker claimed the compile and never reported back. Upstream Halite had several ways to
+do that (a crash while uploading the compiled bot, a worker restart mid-compile); they're
+fixed on `vps-lite`, and the worker now puts interrupted compiles back in the queue every
+time it starts. To unstick one:
+
+```sh
+docker compose restart worker
+docker compose logs -f worker      # look for "Requeued 1 interrupted compile(s)"
+```
+
 **Uploads fail or bots never compile.**
 `docker compose logs worker` shows the compile output. Common causes:
 - The main file isn't named `MyBot.*`.

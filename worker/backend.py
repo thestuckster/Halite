@@ -10,10 +10,12 @@ config = configparser.ConfigParser()
 config.read("../halite.ini")
 API_KEY = config.get("hce", "apiKey")
 MANAGER_URL = config.get("hce", "managerURL")
+# Seconds to wait for the manager API (uploads of compiled bots included).
+REQUEST_TIMEOUT = 120
 
 def getTask():
     """Gets either a run or a compile task from the API"""
-    content = requests.get(MANAGER_URL+"task", params={"apiKey": API_KEY}).text
+    content = requests.get(MANAGER_URL+"task", params={"apiKey": API_KEY}, timeout=REQUEST_TIMEOUT).text
 
     print("Task call %s\n" % content)
     if content == "null":
@@ -27,10 +29,16 @@ def getBotHash(userID, isCompile=False):
     if isCompile:
             params["compile"] = 1
 
-    result = requests.get(MANAGER_URL+"botHash", params=params)
+    result = requests.get(MANAGER_URL+"botHash", params=params, timeout=REQUEST_TIMEOUT)
 
     print("Getting bot hash %s\n" % result.text)
-    return json.loads(result.text).get("hash")
+    # The manager answers with the string "Bot file does not exist" when there is
+    # no file yet; treat that (or anything else unexpected) as "no hash".
+    try:
+        body = json.loads(result.text)
+    except ValueError:
+        return None
+    return body.get("hash") if isinstance(body, dict) else None
 
 def storeBotLocally(userID, storageDir, isCompile=False):
     """Downloads and store's a bot's zip file locally
@@ -42,7 +50,7 @@ def storeBotLocally(userID, storageDir, isCompile=False):
         if isCompile: url += "&compile=1"
         print("Bot file url %s\n" % url)
 
-        remoteZip = urllib.request.urlopen(url)
+        remoteZip = urllib.request.urlopen(url, timeout=REQUEST_TIMEOUT)
         zipFilename = remoteZip.headers.get('Content-disposition').split("filename")[1]
         zipPath = os.path.join(storageDir, zipFilename)
         if os.path.exists(zipPath):
@@ -69,7 +77,7 @@ def storeBotRemotely(userID, zipFilePath):
     iterations = 0
 
     while iterations < 100:
-        r = requests.post(MANAGER_URL+"botFile", data={"apiKey": API_KEY, "userID": str(userID)}, files={"bot.zip": zipContents})
+        r = requests.post(MANAGER_URL+"botFile", data={"apiKey": API_KEY, "userID": str(userID)}, files={"bot.zip": zipContents}, timeout=REQUEST_TIMEOUT)
         print("Posting compiled bot archive %s\n" % r.text)
 
         # Try again if local and remote hashes differ
@@ -81,9 +89,15 @@ def storeBotRemotely(userID, zipFilePath):
         return
     raise ValueError
 
+def requeueCompiles():
+    """Puts compiles that were in progress (compileStatus 2) back in the queue."""
+    r = requests.post(MANAGER_URL+"requeueCompiles", data={"apiKey": API_KEY}, timeout=REQUEST_TIMEOUT)
+    r.raise_for_status()
+    return r.text
+
 def compileResult(userID, didCompile, language, errors=None):
     """Posts the result of a compilation task"""
-    r = requests.post(MANAGER_URL+"compile", data={"apiKey": API_KEY, "userID": userID, "didCompile": int(didCompile), "language": language, "errors": errors})
+    r = requests.post(MANAGER_URL+"compile", data={"apiKey": API_KEY, "userID": userID, "didCompile": int(didCompile), "language": language, "errors": errors}, timeout=REQUEST_TIMEOUT)
     print("Posting compile result %s\n" % r.text)
 
 def gameResult(width, height, users, replayPath, errorPaths):
@@ -92,7 +106,7 @@ def gameResult(width, height, users, replayPath, errorPaths):
     files = {os.path.basename(replayPath): open(replayPath, "rb").read()}
     for path in errorPaths:
         files[os.path.basename(path)] = open(path, "rb").read()
-    r = requests.post(MANAGER_URL+"game", data={"apiKey": API_KEY, "mapWidth": str(width), "mapHeight": str(height), "users": json.dumps(users)}, files=files)
+    r = requests.post(MANAGER_URL+"game", data={"apiKey": API_KEY, "mapWidth": str(width), "mapHeight": str(height), "users": json.dumps(users)}, files=files, timeout=REQUEST_TIMEOUT)
     print("Got game result %s (GMT)\n" % str(strftime("%Y-%m-%d %H:%M:%S", gmtime())))
     print("\n-------Game result:-----")
     print(r.text)

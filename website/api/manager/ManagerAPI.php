@@ -132,6 +132,15 @@ class ManagerAPI extends API{
         }
     }
 
+    // Called by the worker at startup: anything it was compiling when it stopped
+    // never got a result, so put it back in the queue (there is only one worker).
+    protected function requeueCompiles() {
+        if($this->method == 'POST') {
+            $this->insert("UPDATE User SET compileStatus = 1 WHERE compileStatus = 2");
+            return $this->mysqli->affected_rows;
+        }
+    }
+
     // Allow worker to post the result of their compilation
     protected function compile() {
         var_dump($_POST);

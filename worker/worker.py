@@ -76,17 +76,23 @@ def executeCompileTask(user, backend):
         errors = ["Your bot caused unexpected behavior in our servers. If you cannot figure out why this happened, please email us at halite@halite.io. We can help.", "For our reference, here is the trace of the error: " + traceback.format_exc()]
         didCompile = False
 
-    if didCompile:
-        print("Bot did compile\n")
-        archive.zipFolder(workingPath, os.path.join(workingPath, user["userID"]+".zip"))
-        backend.storeBotRemotely(int(user["userID"]), os.path.join(workingPath, user["userID"]+".zip"))
-    else:
-        print("Bot did not compile\n")
-        print("Bot errors %s\n" % str(errors))
-
-    backend.compileResult(int(user["userID"]), didCompile, language, errors=(None if didCompile else "\n".join(errors)))
-    if os.path.isdir(workingPath):
-        shutil.rmtree(workingPath)
+    try:
+        if didCompile:
+            print("Bot did compile\n")
+            archive.zipFolder(workingPath, os.path.join(workingPath, user["userID"]+".zip"))
+            backend.storeBotRemotely(int(user["userID"]), os.path.join(workingPath, user["userID"]+".zip"))
+    except Exception:
+        # Without this, a failed upload left the bot stuck at "compiling" forever.
+        didCompile = False
+        errors = ["Your bot compiled, but the server failed to store it. Please submit it again.",
+                  "Server trace: " + traceback.format_exc()]
+    finally:
+        if not didCompile:
+            print("Bot did not compile\n")
+            print("Bot errors %s\n" % str(errors))
+        backend.compileResult(int(user["userID"]), didCompile, language, errors=(None if didCompile else "\n".join(errors)))
+        if os.path.isdir(workingPath):
+            shutil.rmtree(workingPath, ignore_errors=True)
 
 def downloadUsers(users):
     for user in users:
@@ -167,6 +173,12 @@ def executeGameTask(width, height, users, backend):
 
 if __name__ == "__main__":
     print("\n\n\n\nStarting up worker...\n\n\n")
+    # A compile that was in progress when this worker last stopped would otherwise
+    # stay at "compiling" forever. This is the only worker, so requeue all of them.
+    try:
+        print("Requeued %s interrupted compile(s)\n" % backend.requeueCompiles())
+    except Exception as e:
+        print("Could not requeue interrupted compiles: %s\n" % str(e))
     while True:
         try:
             print("\n\n\nQuerying for new task at time %s (GMT)\n" % str(strftime("%Y-%m-%d %H:%M:%S", gmtime())))
@@ -176,7 +188,16 @@ if __name__ == "__main__":
                 print("Task object %s\n" % str(task))
                 if task["type"] == "compile":
                     print("Running a compilation task...\n")
-                    executeCompileTask(task["user"], backend)
+                    try:
+                        executeCompileTask(task["user"], backend)
+                    except Exception:
+                        # Last resort: never leave a claimed compile unreported.
+                        print("Compile task crashed:\n" + traceback.format_exc())
+                        try:
+                            backend.compileResult(int(task["user"]["userID"]), False, "Other",
+                                errors="The server hit an error while compiling your bot. Please submit it again.")
+                        except Exception as e:
+                            print("Could not report the failed compile: %s\n" % str(e))
                 else:
                     print("Running a game task...\n")
                     executeGameTask(int(task["width"]), int(task["height"]), task["users"], backend)
