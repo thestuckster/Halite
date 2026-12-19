@@ -356,6 +356,10 @@ docker compose restart worker
 docker compose logs -f worker      # look for "Requeued 1 interrupted compile(s)"
 ```
 
+**Every game fails with `runGame.sh: No such file or directory`.**
+Fixed on `vps-lite`: a compile that failed while zipping the compiled bot used to leave the
+worker in the wrong folder. Pull, rebuild the worker, and it recovers.
+
 **Uploads fail or bots never compile.**
 `docker compose logs worker` shows the compile output. Common causes:
 - The main file isn't named `MyBot.*`.

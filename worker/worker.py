@@ -179,11 +179,15 @@ if __name__ == "__main__":
         print("Requeued %s interrupted compile(s)\n" % backend.requeueCompiles())
     except Exception as e:
         print("Could not requeue interrupted compiles: %s\n" % str(e))
+    HOME_DIR = os.getcwd()
     while True:
+        # Every task assumes it starts here (runGame.sh, workingPath, ...).
+        os.chdir(HOME_DIR)
         try:
             print("\n\n\nQuerying for new task at time %s (GMT)\n" % str(strftime("%Y-%m-%d %H:%M:%S", gmtime())))
             task = backend.getTask()
-            if "type" in task and (task["type"] == "compile" or task["type"] == "game"):
+            # The manager returns null when it couldn't fill a game this time.
+            if isinstance(task, dict) and task.get("type") in ("compile", "game"):
                 print("Got new task at time %s (GMT)\n" % str(strftime("%Y-%m-%d %H:%M:%S", gmtime())))
                 print("Task object %s\n" % str(task))
                 if task["type"] == "compile":

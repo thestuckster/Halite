@@ -29,16 +29,17 @@ def unpack(filePath):
 
 def zipFolder(folderPath, destinationFilePath):
     """Zips a folder to a path"""
-    zipFile = zipfile.ZipFile(destinationFilePath, "w", zipfile.ZIP_DEFLATED)
-
+    # strict_timestamps=False: files can carry pre-1980 mtimes (zips built with
+    # SOURCE_DATE_EPOCH=0 extract as 1970), which ZIP can't store; clamp them.
+    destinationFilePath = os.path.abspath(destinationFilePath)
     originalDir = os.getcwd()
-    os.chdir(folderPath)
-
-    for rootPath, dirs, files in os.walk("."):
-        for file in files:
-            if os.path.basename(file) != os.path.basename(destinationFilePath):
-                zipFile.write(os.path.join(rootPath, file))
-
-    zipFile.close()
-
-    os.chdir(originalDir)
+    with zipfile.ZipFile(destinationFilePath, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as zipFile:
+        os.chdir(folderPath)
+        try:
+            for rootPath, dirs, files in os.walk("."):
+                for file in files:
+                    if os.path.basename(file) != os.path.basename(destinationFilePath):
+                        zipFile.write(os.path.join(rootPath, file))
+        finally:
+            # Always come back: staying in folderPath after an error broke every later game.
+            os.chdir(originalDir)
