@@ -9,6 +9,32 @@ x-common: &common
     driver: json-file
     options: { max-size: "10m", max-file: "3" }
 
+# Shared by every worker service.
+x-worker: &worker
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+  image: halite-worker:latest
+  # Real init as PID 1. The game engine SIGKILLs every bot at the end of each game
+  # without waiting on it; without an init to reap them, each bot left two zombie
+  # processes behind for good, until the host ran out of processes/threads.
+  init: true
+  # Backstop so a leak in one worker can never starve the whole host again.
+  pids_limit: 4096
+  # Workers talk to the host's Docker daemon (mounted socket) to start sandboxes.
+  # Anything that can reach that socket is root on the host, which is why bot code
+  # itself only ever runs in the locked-down sandbox containers, never in a worker.
+  # Work folders are mounted at the same path inside and outside, so sandbox bind
+  # mounts resolve on the host.
+  depends_on:
+    web: { condition: service_started }
+    sandbox: { condition: service_completed_successfully }
+
+x-worker-env: &worker-env
+  HALITE_SANDBOX_IMAGE: halite-sandbox:latest
+  HALITE_COMPILE_NETWORK: ${HALITE_COMPILE_NETWORK:-none}
+
 services:
   caddy:
     <<: *common
@@ -44,6 +70,7 @@ services:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       WORKER_API_KEY: ${WORKER_API_KEY}
       WORKER_IP: 172.30.0.50
+      WORKER2_IP: 172.30.0.51
     volumes:
       - db_data:/var/lib/mysql
       - ./website/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -58,34 +85,37 @@ services:
     restart: "no"
     network_mode: none
 
+  # Workers compile bots and play games. Each needs its own IP (registered in the
+  # Worker table), its own work folder and its own HALITE_WORKER_ID (sandbox label).
   worker:
-    <<: *common
+    <<: *worker
     build: { context: ., dockerfile: worker/worker.Dockerfile }
-    # Real init as PID 1. The game engine SIGKILLs every bot at the end of each game
-    # without waiting on it; without an init to reap them, each bot left two zombie
-    # processes behind for good, until the host ran out of processes/threads.
-    init: true
-    # Backstop so a leak in here can never starve the whole host again.
-    pids_limit: 4096
     environment:
+      <<: *worker-env
       HALITE_WORK_DIR: ${HALITE_ROOT}/worker
       HALITE_WORKER_ID: worker-1
-      HALITE_SANDBOX_IMAGE: halite-sandbox:latest
-      HALITE_COMPILE_NETWORK: ${HALITE_COMPILE_NETWORK:-none}
     volumes:
-      # Talks to the host's Docker daemon to start sandboxes. Anything that can
-      # reach this socket is root on the host, which is why bot code itself only
-      # ever runs in the locked-down sandbox containers, never in this one.
       - /var/run/docker.sock:/var/run/docker.sock
-      # Same path inside and outside, so sandbox bind mounts resolve on the host.
       - ${HALITE_ROOT}/worker:${HALITE_ROOT}/worker
       - ./halite.ini:${HALITE_ROOT}/halite.ini:ro
     networks:
       default:
         ipv4_address: 172.30.0.50   # must match WORKER_IP above; the API checks it
-    depends_on:
-      web: { condition: service_started }
-      sandbox: { condition: service_completed_successfully }
+
+  worker2:
+    <<: *worker
+    pull_policy: never              # same image as `worker`, built by that service
+    environment:
+      <<: *worker-env
+      HALITE_WORK_DIR: ${HALITE_ROOT}/worker2
+      HALITE_WORKER_ID: worker-2
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HALITE_ROOT}/worker2:${HALITE_ROOT}/worker2
+      - ./halite.ini:${HALITE_ROOT}/halite.ini:ro
+    networks:
+      default:
+        ipv4_address: 172.30.0.51   # must match WORKER2_IP above; the API checks it
 
 networks:
   default:

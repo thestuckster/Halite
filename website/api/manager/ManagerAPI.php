@@ -14,6 +14,8 @@ error_reporting(E_ALL ^ E_NOTICE);
 
 class ManagerAPI extends API{
     private $apiKey = NULL;
+    // Workers share an API key; each is identified by its Worker row (key + IP).
+    private $workerID = NULL;
 
     // Init database, sanitize parameters, and check if worker is valid
     public function __construct($request) {
@@ -24,7 +26,7 @@ class ManagerAPI extends API{
             echo "Not valid worker";
             exit(1);
         } else {
-            $this->insert("UPDATE Worker SET lastRequestTime = now() WHERE apiKey = {$this->apiKey}");
+            $this->insert("UPDATE Worker SET lastRequestTime = now() WHERE workerID = {$this->workerID}");
         }
         parent::__construct($request);
     }
@@ -44,7 +46,9 @@ class ManagerAPI extends API{
         // Get ip
         $ipAddress = $_SERVER['REMOTE_ADDR'];
 
-        if(count($this->select("SELECT ipAddress FROM Worker WHERE ipAddress = '".$this->mysqli->real_escape_string($ipAddress)."' and apiKey = ".$this->mysqli->real_escape_string($this->apiKey))) > 0) {
+        $worker = $this->select("SELECT workerID FROM Worker WHERE ipAddress = '".$this->mysqli->real_escape_string($ipAddress)."' and apiKey = ".intval($this->apiKey));
+        if(count($worker) > 0) {
+            $this->workerID = intval($worker['workerID']);
             return true;
         } else {
             return false;
@@ -80,7 +84,14 @@ class ManagerAPI extends API{
             // Check for compile tasks
             $needToBeCompiled = $this->select("SELECT * FROM User WHERE compileStatus=1 ORDER BY userID ASC LIMIT 1");
             if(count($needToBeCompiled) > 0) {
-                $this->insert("UPDATE User SET compileStatus = 2 WHERE userID = ".$needToBeCompiled['userID']);
+                $userID = intval($needToBeCompiled['userID']);
+                // Atomic claim: with several workers polling, only one may take this compile.
+                $this->insert("UPDATE User SET compileStatus = 2 WHERE userID = {$userID} AND compileStatus = 1");
+                if($this->mysqli->affected_rows != 1) {
+                    return array("type" => "notask");
+                }
+                $this->ensureCompileClaimTable();
+                $this->insert("REPLACE INTO CompileClaim (userID, workerID, claimedAt) VALUES ({$userID}, {$this->workerID}, NOW())");
                 return array(
                     "type" => "compile",
                     "user" => $needToBeCompiled
@@ -132,11 +143,25 @@ class ManagerAPI extends API{
         }
     }
 
-    // Called by the worker at startup: anything it was compiling when it stopped
-    // never got a result, so put it back in the queue (there is only one worker).
+    // Records which worker claimed each compile, so a restarting worker only
+    // requeues its own. Created on demand, so existing databases need no migration.
+    private function ensureCompileClaimTable() {
+        $this->insert("CREATE TABLE IF NOT EXISTS CompileClaim (
+            userID mediumint(8) unsigned NOT NULL PRIMARY KEY,
+            workerID mediumint(8) unsigned NOT NULL,
+            claimedAt datetime NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=latin1");
+    }
+
+    // Called by a worker at startup: compiles it claimed but never finished (it was
+    // restarted mid-compile) go back in the queue. Claims with no record (from before
+    // claims were tracked) are requeued too.
     protected function requeueCompiles() {
         if($this->method == 'POST') {
-            $this->insert("UPDATE User SET compileStatus = 1 WHERE compileStatus = 2");
+            $this->ensureCompileClaimTable();
+            $this->insert("UPDATE User u LEFT JOIN CompileClaim c ON c.userID = u.userID
+                SET u.compileStatus = 1
+                WHERE u.compileStatus = 2 AND (c.workerID = {$this->workerID} OR c.userID IS NULL)");
             return $this->mysqli->affected_rows;
         }
     }
@@ -145,7 +170,7 @@ class ManagerAPI extends API{
     protected function compile() {
         var_dump($_POST);
         if(isset($_POST['userID']) && isset($_POST['didCompile'])) {
-            $this->insert("UPDATE Worker SET numCompiles=numCompiles+1 WHERE apiKey=".$this->mysqli->real_escape_string($this->apiKey));
+            $this->insert("UPDATE Worker SET numCompiles=numCompiles+1 WHERE workerID={$this->workerID}");
 
             $userID = $_POST['userID'];
             $didCompile = $_POST['didCompile'];
@@ -174,8 +199,8 @@ class ManagerAPI extends API{
         var_dump($_POST);
         // Each user in users must have a rank, playerIndex, mu, sigma, and userID
         if(isset($_POST['users']) && count($_FILES) > 0) {
-            $this->insert("UPDATE Worker SET numGames=numGames+1 WHERE apiKey=".$this->mysqli->real_escape_string($this->apiKey));
-            $workerID = $this->select("SELECT workerID FROM Worker WHERE apiKey=".$this->mysqli->real_escape_string($this->apiKey))["workerID"];
+            $this->insert("UPDATE Worker SET numGames=numGames+1 WHERE workerID={$this->workerID}");
+            $workerID = $this->workerID;
 
             $mapWidth = $_POST['mapWidth'];
             $mapHeight = $_POST['mapHeight'];

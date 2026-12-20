@@ -84,7 +84,7 @@ Invite codes are letters and digits only.
 | What | Where |
 | --- | --- |
 | Secrets and settings | `.env` and `halite.ini` in the repo folder (both git-ignored) |
-| Worker scratch space | `/srv/halite/worker` (change with `HALITE_ROOT=... ./deploy/setup.sh`) |
+| Worker scratch space | `/srv/halite/worker` and `/srv/halite/worker2` (change with `HALITE_ROOT=... ./deploy/setup.sh`) |
 | Database | Docker volume `halite_db_data` |
 | Uploaded bots, replays, error logs | Docker volume `halite_bot_storage` |
 | HTTPS certificates | Docker volume `halite_caddy_data` |
@@ -170,6 +170,28 @@ docker compose up -d --build
 docker compose restart worker
 docker compose down          # stops everything, keeps data
 docker compose down -v       # stops everything and DELETES all data (accounts, bots, replays)
+```
+
+**Workers**
+
+There are two workers (`worker` and `worker2`), so two games or compiles run at once. Each
+claims its own tasks; a compile is never handed to both. Logs: `docker compose logs -f worker
+worker2`.
+
+Each game runs up to 6 bots at one CPU apiece, so two workers can ask for 12 CPUs at once.
+On a 4-vCPU server that's fine for light bots, but if players start seeing timeouts in
+their error logs, stop the second worker with `docker compose stop worker2` (and
+`docker compose up -d` to bring it back).
+
+To add a third, copy the `worker2` block in `docker-compose.yml` as `worker3` with its own
+`ipv4_address` (`172.30.0.52`), `HALITE_WORK_DIR` (`${HALITE_ROOT}/worker3`),
+`HALITE_WORKER_ID` (`worker-3`) and work-folder volume, then register its IP:
+
+```sh
+docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" Halite' <<'SQL'
+INSERT INTO Worker (apiKey, ipAddress) SELECT apiKey, '172.30.0.52' FROM Worker WHERE ipAddress = '172.30.0.50';
+SQL
+docker compose up -d
 ```
 
 **Backups**
@@ -277,14 +299,14 @@ so after editing `[hce]` run `docker compose restart worker`.
   buckets. Here the web container stores them as files instead, through a small class
   (`website/api/LocalObjectStore.php`) with the same methods the old code calls. The
   worker never touches it directly: it downloads and uploads through the manager API.
-- **worker**: polls the site for compile and game tasks. It doesn't run player code
+- **worker**, **worker2**: poll the site for compile and game tasks. It doesn't run player code
   itself. For each bot it starts a container from the `halite-sandbox` image on the
   host's Docker daemon.
 - **sandbox**: a build-only service that makes sure the `halite-sandbox:latest` image
   exists, then exits.
 
-The site only accepts the worker if its API key and its IP (fixed at `172.30.0.50` on
-the Compose network) match a row in the `Worker` table.
+The site only accepts a worker if its API key and its IP (fixed per worker on the Compose
+network: `172.30.0.50`, `172.30.0.51`) match a row in the `Worker` table.
 
 ## Security notes
 
