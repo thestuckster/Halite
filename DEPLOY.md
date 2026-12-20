@@ -299,8 +299,8 @@ so after editing `[hce]` run `docker compose restart worker`.
   buckets. Here the web container stores them as files instead, through a small class
   (`website/api/LocalObjectStore.php`) with the same methods the old code calls. The
   worker never touches it directly: it downloads and uploads through the manager API.
-- **worker**, **worker2**: poll the site for compile and game tasks. It doesn't run player code
-  itself. For each bot it starts a container from the `halite-sandbox` image on the
+- **worker**, **worker2**: poll the site for compile and game tasks. They don't run player code
+  themselves. For each bot they start a container from the `halite-sandbox` image on the
   host's Docker daemon.
 - **sandbox**: a build-only service that makes sure the `halite-sandbox:latest` image
   exists, then exits.
