@@ -13,7 +13,7 @@ Everything here applies to the `vps-lite` branch of
 - [How it fits together](#how-it-fits-together)
 - [Security notes](#security-notes)
 - [Troubleshooting](#troubleshooting)
-- [Not yet tested end to end](#not-yet-tested-end-to-end)
+- [Problems hit in production, and their fixes](#problems-hit-in-production-and-their-fixes)
 - [What changed from upstream](#what-changed-from-upstream)
 
 ---
@@ -141,6 +141,15 @@ the original site.
   accounts keep working, and no restart is needed.
 
 ## Day-to-day operations
+
+**Health check**
+
+```sh
+docker compose ps                                   # web, db, caddy, worker running
+docker compose logs --tail 20 worker                # recent tasks; games should be flowing
+ps -eo stat | grep -c '^Z'                          # zombie processes: should stay near 0
+docker compose exec worker sh -c 'ls /proc | grep -c "^[0-9]"'   # worker's processes: tens, not thousands
+```
 
 **Logs**
 ```sh
@@ -312,7 +321,8 @@ This setup is reasonable for a group of friends. It is not hardened for stranger
 
 - **The worker container is effectively root on the host.** It mounts
   `/var/run/docker.sock` so it can start sandboxes. Player code never runs in it, but
-  don't put anything else you care about on this server.
+  don't put anything else you care about on this server. Its process count is capped
+  (`pids_limit: 4096`), so a leak there can't starve the rest of the host.
 - **Bot sandboxes** run as the unprivileged `nobody` user with:
   - a read-only root filesystem (only the bot's folder and a 512 MB `/tmp` are writable);
   - all Linux capabilities dropped and `no-new-privileges`;
@@ -334,7 +344,12 @@ This setup is reasonable for a group of friends. It is not hardened for stranger
 
 ## Troubleshooting
 
-**The worker log repeats `Error on get task` or gets `null`/HTML back.**
+**The worker log shows `Task call null`.**
+Normal, not an error: the site randomly picks how many players each game has, and when it
+can't fill that many seats from active bots it hands out no task that round. The worker
+logs "No task available" and asks again two seconds later.
+
+**The worker log repeats `Error on get task`, or `Task call Not valid worker`.**
 The site isn't accepting the worker. Check that `WORKER_API_KEY` in `.env` equals
 `apiKey` under `[hce]` in `halite.ini`, and that the `Worker` table has that key with IP
 `172.30.0.50`:
@@ -417,25 +432,21 @@ The only Composer package left is SwiftMailer 5, which supports PHP 5.6. If a re
 ever breaks that, pin it in `website/composer.json` (for example
 `"swiftmailer/swiftmailer": "5.4.12"`) and rebuild.
 
-## Not yet tested end to end
+## Problems hit in production, and their fixes
 
-These parts were checked piece by piece but haven't yet been run on a real server.
-The first `docker compose up -d --build` is the real test, so watch the build and
-logs closely:
+This branch has run on a real server since 2026-12-18. These are the problems that came
+up there, all fixed on `vps-lite`. If you deployed an older commit, `git pull` and
+`docker compose up -d --build` picks up every fix.
 
-- Building the three images. Docker wasn't available in the environment where this
-  branch was developed.
-- `composer install` on PHP 5.6 (Packagist was unreachable during development).
-- The full browser flow through Caddy: sign up → upload → compile → game → replay.
-
-Tested so far:
-- Compiling all four starter kits, and showing TypeScript and Go compile errors.
-- A full four-language match through `runGame.sh` and the worker's result parsing.
-- Bot upload → worker download → hash check → compiled re-upload, and replay serving,
-  against local storage.
-- Sign-up, sign-in, password change, sign-out and password reset against a real MariaDB.
-- Loading the schema and the accounts table.
-- Rendering of the new pages.
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `pull access denied for minio/minio` | MinIO, Inc. withdrew its public Docker images (Sep 2026) | Bots and replays stored on a local volume; no MinIO |
+| Web image fails with `exit code: 100` | `apt` against Debian 9's dead archive in `php:5.6-apache` | Web image built without apt on its Debian 9 base |
+| `db` restarts every minute; sign-in "doesn't work" | `--character-set-server=latin1` clashes with the MariaDB image's collation | Flag removed |
+| `session_start(): Cannot send session cache limiter` | PHP output buffering off in the stock image | `output_buffering` on; PHP errors logged, not shown |
+| A bot stuck on "compiling" forever, no notification | Upload/report errors after a compile were swallowed; a 1970-timestamped zip made zipping the built bot fail | Result always reported; old timestamps clamped; interrupted compiles requeued at worker start |
+| Every game fails with `runGame.sh: No such file` | The failed zip left the worker in a deleted folder | Zip helper restores its folder; worker resets it before each task |
+| Games stop; error logs show `pthread_create failed` | Engine kills bots without reaping them; with no init in the container, 2 zombie processes per bot per game piled up until the host ran out | `init: true` and `pids_limit` on the worker; broken games are no longer scored |
 
 ## What changed from upstream
 
@@ -453,6 +464,15 @@ Tested so far:
   accounts (`login.php`, `account.php`, `UserAuth`). Avatars are generated initials.
 - **Configuration**: the site URL, invite code and SMTP come from `halite.ini` instead
   of being hard-coded.
+- **Worker reliability** (`worker/worker.py`, `worker/backend.py`, `ManagerAPI.php`):
+  - a compile always reports a result, so no bot can be stuck on "compiling";
+  - compiles are claimed atomically, and a restarting worker requeues only its own
+    interrupted ones, so it's safe to run more than one worker;
+  - every request to the site has a timeout;
+  - games the server broke (a sandbox couldn't start, or every bot failed) are
+    discarded instead of scored;
+  - the worker runs under a real init with a process limit, so it can't leak
+    processes until the host starves.
 - **Removed**: the AWS SDK, EC2 autoscaling, the Discourse forum hooks, and the original site's
   Google Analytics tag.
 - **Deployment**: Docker Compose stack, `deploy/setup.sh` and
