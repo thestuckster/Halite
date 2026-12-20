@@ -148,6 +148,29 @@ def parseGameOutput(output, users):
 
     return width, height, users, replayPath, errorPaths
 
+# Text that means a sandbox never started (Docker/host trouble), not that the bot crashed.
+INFRA_FAILURE_MARKERS = [
+    "pthread_create failed",
+    "Error response from daemon",
+    "Cannot connect to the Docker daemon",
+    "OCI runtime",
+    "failed to create shim",
+]
+
+def infrastructureFailure(users, errorPaths):
+    """Returns a reason to discard the game if the server, not the bots, failed."""
+    for path in errorPaths:
+        try:
+            text = open(path, errors="replace").read()
+        except OSError:
+            continue
+        for marker in INFRA_FAILURE_MARKERS:
+            if marker in text:
+                return "sandbox failed to start (%s in %s)" % (marker, os.path.basename(path))
+    if len(users) > 0 and all(user["didTimeout"] for user in users):
+        return "every bot failed"
+    return None
+
 def executeGameTask(width, height, users, backend):
     """Downloads compiled bots, runs a game, and posts the results of the game"""
     print("Running game with width %d, height %d\n" % (width, height))
@@ -155,6 +178,16 @@ def executeGameTask(width, height, users, backend):
 
     downloadUsers(users)
     width, height, users, replayPath, errorPaths = parseGameOutput(runGame(width, height, users), users)
+
+    # Don't score games the server broke: they'd move everyone's rating for nothing.
+    reason = infrastructureFailure(users, errorPaths)
+    if reason is not None:
+        print("Discarding game, not reporting it: %s\n" % reason)
+        for f in glob.glob("*.log") + [replayPath]:
+            if os.path.exists(f):
+                os.remove(f)
+        sleep(10)  # don't spin through bogus games while the host is in trouble
+        return
 
     replayArchivePath = "ar"+replayPath
     fIn = open(replayPath, 'rb')

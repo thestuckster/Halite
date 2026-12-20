@@ -366,6 +366,19 @@ worker in the wrong folder. Pull, rebuild the worker, and it recovers.
 - The bot needs a package that isn't in the zip (compilation is offline by default).
 - The sandbox image is missing: run `docker compose build sandbox`.
 
+**Games stop, and error logs show `pthread_create failed: Resource temporarily unavailable`.**
+The host ran out of processes/threads. Older versions of this branch leaked two zombie
+processes per bot per game in the worker container (the engine kills bots without
+reaping them, and the container had no init process to do it). Fixed by `init: true` on the
+worker in `docker-compose.yml`. To recover, free the zombies first, then update:
+
+```sh
+docker compose restart worker          # recreating the container clears its zombies
+git pull && docker compose up -d --build worker
+```
+
+To check for a leak: `ps -eo stat | grep -c '^Z'` on the host should stay near 0.
+
 **Bots time out in every game.**
 Each bot gets 30 s to start and 1.5 s per turn, and container startup counts against
 that. On a very small or overloaded VPS, check `docker stats` while a game runs.

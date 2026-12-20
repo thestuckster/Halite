@@ -61,6 +61,12 @@ services:
   worker:
     <<: *common
     build: { context: ., dockerfile: worker/worker.Dockerfile }
+    # Real init as PID 1. The game engine SIGKILLs every bot at the end of each game
+    # without waiting on it; without an init to reap them, each bot left two zombie
+    # processes behind for good, until the host ran out of processes/threads.
+    init: true
+    # Backstop so a leak in here can never starve the whole host again.
+    pids_limit: 4096
     environment:
       HALITE_WORK_DIR: ${HALITE_ROOT}/worker
       HALITE_WORKER_ID: worker-1
