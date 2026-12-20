@@ -9,7 +9,7 @@ x-common: &common
     driver: json-file
     options: { max-size: "10m", max-file: "3" }
 
-# Shared by every worker service.
+# Shared worker settings (a template, so extra workers stay identical).
 x-worker: &worker
   restart: unless-stopped
   logging:
@@ -70,7 +70,6 @@ services:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       WORKER_API_KEY: ${WORKER_API_KEY}
       WORKER_IP: 172.30.0.50
-      WORKER2_IP: 172.30.0.51
     volumes:
       - db_data:/var/lib/mysql
       - ./website/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -85,8 +84,9 @@ services:
     restart: "no"
     network_mode: none
 
-  # Workers compile bots and play games. Each needs its own IP (registered in the
-  # Worker table), its own work folder and its own HALITE_WORKER_ID (sandbox label).
+  # The worker compiles bots and plays games. To run more than one, see "Adding a
+  # worker" in DEPLOY.md: each needs its own IP (registered in the Worker table),
+  # work folder and HALITE_WORKER_ID (sandbox label).
   worker:
     <<: *worker
     build: { context: ., dockerfile: worker/worker.Dockerfile }
@@ -101,21 +101,6 @@ services:
     networks:
       default:
         ipv4_address: 172.30.0.50   # must match WORKER_IP above; the API checks it
-
-  worker2:
-    <<: *worker
-    pull_policy: never              # same image as `worker`, built by that service
-    environment:
-      <<: *worker-env
-      HALITE_WORK_DIR: ${HALITE_ROOT}/worker2
-      HALITE_WORKER_ID: worker-2
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ${HALITE_ROOT}/worker2:${HALITE_ROOT}/worker2
-      - ./halite.ini:${HALITE_ROOT}/halite.ini:ro
-    networks:
-      default:
-        ipv4_address: 172.30.0.51   # must match WORKER2_IP above; the API checks it
 
 networks:
   default:
