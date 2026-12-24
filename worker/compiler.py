@@ -10,10 +10,12 @@ import os
 import os.path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
 
+import archive
 import sandbox
 from optparse import OptionParser
 
@@ -92,6 +94,10 @@ def _run_cmd(cmd, working_dir, timelimit):
         errors = ["Compilation timed out after %d seconds: %s" % (timelimit, cmd)]
     finally:
         sandbox.cleanup()
+        # The sandbox could write here. Before root touches the folder again,
+        # drop anything that isn't a plain file or directory (planted symlinks
+        # pointing at worker files, FIFOs that would hang a read, ...).
+        archive.scrub(absoluteWorkingDir)
     return out, errors
 
 
@@ -335,18 +341,22 @@ def detect_language(bot_dir):
             return detected_langs[0], None
 
 def detect_language_file(bot_dir):
-    with CD(bot_dir):
-        try:
-            with open(LANGUAGE_FILE, 'r') as lang_file:
-                print("detected %s file" % LANGUAGE_FILE)
-                language_name = lang_file.readline().strip()
-
-                if not language_name:
-                    return None
-                else:
-                    return language_name
-        except IOError:
+    # Read at most a short line from a regular file, never through a symlink:
+    # a planted LANGUAGE -> /etc/shadow link would otherwise publish its first
+    # line as the bot's language.
+    path = os.path.join(bot_dir, LANGUAGE_FILE)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, 'rb') as lang_file:
+        if not stat.S_ISREG(os.fstat(lang_file.fileno()).st_mode):
             return None
+        print("detected %s file" % LANGUAGE_FILE)
+        language_name = lang_file.read(64).decode('utf-8', 'replace').split('\n')[0].strip()
+    if not re.match(r'^[A-Za-z0-9 +#._-]{1,32}$', language_name):
+        return None
+    return language_name
 
 def get_run_cmd(submission_dir):
     with CD(submission_dir):
@@ -366,7 +376,9 @@ def get_run_lang(submission_dir):
 
 def compile_anything(bot_dir, installTimeLimit=600, timelimit=600, max_error_len = 3072):
     if os.path.exists(os.path.join(bot_dir, "install.sh")):
-        _, errors = _run_cmd("chmod +x install.sh; ./install.sh", bot_dir, installTimeLimit)
+        # `sh install.sh`: the sandbox user can't chmod a file it doesn't own, so
+        # `chmod +x; ./install.sh` silently skipped scripts uploaded without +x.
+        _, errors = _run_cmd("sh install.sh", bot_dir, installTimeLimit)
     detected_language, errors = detect_language(bot_dir)
     print("detected language")
     if detected_language:
@@ -379,16 +391,16 @@ def compile_anything(bot_dir, installTimeLimit=600, timelimit=600, max_error_len
             run_filename = os.path.join(bot_dir, 'run.sh')
             print("filename:")
             print(run_filename)
-            try:
-                with open(run_filename, 'wb') as f:
-                    f.write(bytes('#%s\n%s\n' % (name, run_cmd), 'UTF-8'))
-                print("file:")
-                with open(run_filename, 'r') as f:
-                    for line in f:
-                        print(line)
-            except Exception as e:
-                print("error")
-                print(e.strerror)
+            content = '#%s\n%s\n' % (name, run_cmd)
+            # Never write through a path the bot could have planted: remove whatever
+            # is there and create a fresh file, refusing to follow a symlink.
+            if os.path.lexists(run_filename):
+                os.unlink(run_filename)
+            fd = os.open(run_filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(fd, 'w') as f:
+                f.write(content)
+            print("file:")
+            print(content)
 
             # allow LANGUAGE file to override language name
             override_name = detect_language_file(bot_dir)

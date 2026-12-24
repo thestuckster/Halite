@@ -4,16 +4,12 @@
 # The worker parses the last lines of this script's output, so keep anything
 # printed after the game to a minimum.
 
-ENVIRONMENT="halite"
+# Code (this script, sandbox.py) and the engine come from the read-only image;
+# the current directory is the worker's scratch space.
+CODE_DIR="$(cd "$(dirname "$0")" && pwd)"
+ENVIRONMENT="${HALITE_BIN:-$CODE_DIR/../halite}"
 RUNFILE="run.sh"
 WORKINGPATH="workingPath"
-
-if [ ! -f $ENVIRONMENT ]; then
-    echo "NO ENVIRONMENT!!"
-    make -C ../environment clean >/dev/null
-    make -C ../environment >/dev/null
-    mv ../environment/halite .
-fi
 
 WIDTH=$1
 HEIGHT=$2
@@ -22,7 +18,7 @@ BOTSTART=4
 
 rm -rf $WORKINGPATH
 mkdir $WORKINGPATH
-cp $ENVIRONMENT $WORKINGPATH
+cp "$ENVIRONMENT" $WORKINGPATH/halite
 for BOT in "${@:$BOTSTART:$NUMBOTS}"; do
     mv "$BOT" $WORKINGPATH
 done
@@ -36,15 +32,15 @@ for i in $(seq $BOTSTART $((BOTSTART + NUMBOTS - 1))); do
 
     # The sandbox runs as an unprivileged user; let it read and write its own folder.
     chmod -R a+rwX "$PWD/$BOT"
-    SANDBOX=$(python3 ../sandbox.py game-cmd "$PWD/$BOT")
+    SANDBOX=$(python3 "$CODE_DIR/sandbox.py" game-cmd "$PWD/$BOT")
     ARGS+=("$SANDBOX sh $RUNFILE" "$BOTNAME")
 done
 
-chmod +x $ENVIRONMENT
-echo "./$ENVIRONMENT ${ARGS[*]}"
-./$ENVIRONMENT "${ARGS[@]}"
+chmod +x halite
+echo "./halite ${ARGS[*]}"
+./halite "${ARGS[@]}"
 
-python3 ../sandbox.py cleanup
+python3 "$CODE_DIR/sandbox.py" cleanup
 
 mv *.hlt ../ 2>/dev/null
 mv *.log ../ 2>/dev/null

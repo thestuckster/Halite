@@ -22,6 +22,12 @@ x-worker: &worker
   init: true
   # Backstop so a leak in one worker can never starve the whole host again.
   pids_limit: 4096
+  # The worker's code is in the image; with a read-only root filesystem nothing,
+  # including a bot that tricks the worker into writing somewhere, can change it.
+  # Only the scratch folder (mounted below) and /tmp are writable.
+  read_only: true
+  tmpfs:
+    - /tmp
   # Workers talk to the host's Docker daemon (mounted socket) to start sandboxes.
   # Anything that can reach that socket is root on the host, which is why bot code
   # itself only ever runs in the locked-down sandbox containers, never in a worker.

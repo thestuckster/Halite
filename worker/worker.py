@@ -30,7 +30,9 @@ import gzip
 parser = configparser.ConfigParser()
 parser.read("../halite.ini")
 
-RUN_GAME_FILE_NAME = "runGame.sh"
+# Code lives in the (read-only) image; the current directory is only scratch space.
+CODE_DIR = os.path.dirname(os.path.abspath(__file__))
+RUN_GAME_FILE_NAME = os.path.join(CODE_DIR, "runGame.sh")
 HALITE_EMAIL = parser["email"]["email"]
 HALITE_EMAIL_PASSWORD = parser["email"]["password"]
 SECRET_FOLDER = parser["hce"]["secretFolder"]
@@ -66,8 +68,8 @@ def executeCompileTask(user, backend):
                 shutil.move(os.path.join(bufferFolder, filename), os.path.join(workingPath, filename))
             os.rmdir(bufferFolder)
 
-        # Rm symlinks
-        os.system("find "+workingPath+" -type l -delete")
+        # Drop symlinks and other special files the upload may have carried.
+        archive.scrub(workingPath)
 
         language, errors = compile_anything(workingPath)
         didCompile = True if errors == None else False
@@ -76,11 +78,13 @@ def executeCompileTask(user, backend):
         errors = ["Your bot caused unexpected behavior in our servers. If you cannot figure out why this happened, please email us at halite@halite.io. We can help.", "For our reference, here is the trace of the error: " + traceback.format_exc()]
         didCompile = False
 
+    # Outside workingPath: the sandbox could write anywhere in there.
+    compiledZip = os.path.abspath(workingPath) + ".zip"
     try:
         if didCompile:
             print("Bot did compile\n")
-            archive.zipFolder(workingPath, os.path.join(workingPath, user["userID"]+".zip"))
-            backend.storeBotRemotely(int(user["userID"]), os.path.join(workingPath, user["userID"]+".zip"))
+            archive.zipFolder(workingPath, compiledZip)
+            backend.storeBotRemotely(int(user["userID"]), compiledZip)
     except Exception:
         # Without this, a failed upload left the bot stuck at "compiling" forever.
         didCompile = False
@@ -93,6 +97,8 @@ def executeCompileTask(user, backend):
         backend.compileResult(int(user["userID"]), didCompile, language, errors=(None if didCompile else "\n".join(errors)))
         if os.path.isdir(workingPath):
             shutil.rmtree(workingPath, ignore_errors=True)
+        if os.path.lexists(compiledZip):
+            os.unlink(compiledZip)
 
 def downloadUsers(users):
     for user in users:

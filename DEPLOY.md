@@ -323,6 +323,14 @@ This setup is reasonable for a group of friends. It is not hardened for stranger
   `/var/run/docker.sock` so it can start sandboxes. Player code never runs in it, but
   don't put anything else you care about on this server. Its process count is capped
   (`pids_limit: 4096`), so a leak there can't starve the rest of the host.
+- **The worker never trusts a bot folder.** Untrusted code can write to it (the upload,
+  then `install.sh` and the compiler in the sandbox), so after every sandbox run the
+  worker deletes anything that isn't a plain file or directory, and its own reads and
+  writes there refuse to follow symlinks. Uploads are unpacked by the worker itself:
+  only regular files with safe relative paths, no symlinks, no setuid bits.
+- **The worker's code can't be changed at runtime.** It runs from the image on a
+  read-only root filesystem; only its scratch folder (wiped at every start) and `/tmp`
+  are writable.
 - **Bot sandboxes** run as the unprivileged `nobody` user with:
   - a read-only root filesystem (only the bot's folder and a 512 MB `/tmp` are writable);
   - all Linux capabilities dropped and `no-new-privileges`;
@@ -446,6 +454,7 @@ up there, all fixed on `vps-lite`. If you deployed an older commit, `git pull` a
 | `session_start(): Cannot send session cache limiter` | PHP output buffering off in the stock image | `output_buffering` on; PHP errors logged, not shown |
 | A bot stuck on "compiling" forever, no notification | Upload/report errors after a compile were swallowed; a 1970-timestamped zip made zipping the built bot fail | Result always reported; old timestamps clamped; interrupted compiles requeued at worker start |
 | Every game fails with `runGame.sh: No such file` | The failed zip left the worker in a deleted folder | Zip helper restores its folder; worker resets it before each task |
+| A player's bot rewrote game results (reported responsibly by the player, 2026-12-24) | `install.sh` planted symlinks in the compile folder; the root worker then wrote `run.sh` and the compiled zip through them, overwriting `runGame.sh` and planting a zipapp it ran as root | Bot folders scrubbed after every sandbox run; no-follow file access; safe unpacking; compiled zip written outside the bot folder; read-only worker code |
 | Games stop; error logs show `pthread_create failed` | Engine kills bots without reaping them; with no init in the container, 2 zombie processes per bot per game piled up until the host ran out | `init: true` and `pids_limit` on the worker; broken games are no longer scored |
 
 ## What changed from upstream
@@ -472,7 +481,11 @@ up there, all fixed on `vps-lite`. If you deployed an older commit, `git pull` a
   - games the server broke (a sandbox couldn't start, or every bot failed) are
     discarded instead of scored;
   - the worker runs under a real init with a process limit, so it can't leak
-    processes until the host starves.
+    processes until the host starves;
+  - the worker treats bot folders as hostile (no symlink following, scrubbed after
+    every sandbox run, safe unpacking) and runs its own code read-only;
+  - `install.sh` runs as `sh install.sh`, so it works even if the zip didn't mark it
+    executable.
 - **Removed**: the AWS SDK, EC2 autoscaling, the Discourse forum hooks, and the original site's
   Google Analytics tag.
 - **Deployment**: Docker Compose stack, `deploy/setup.sh` and
